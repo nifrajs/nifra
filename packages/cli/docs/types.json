@@ -1180,6 +1180,24 @@
     "signature": "export interface AnswerStep {\n    /** Why the schema cannot describe a request or an event stream, and what to use there instead. */\n    readonly misplaced: string;\n    /** `stages`, each wrapped so what it answers is written the schema's way. */\n    readonly wrap: <S extends AnswerStages>(stages: S) => S;\n}"
   },
   {
+    "name": "AnyAutoProofDefinition",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type AnyAutoProofDefinition = AnyProofDefinition | TlaModelProofDefinition | EquivalenceProofDefinition;"
+  },
+  {
+    "name": "AnyProofDefinition",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>;"
+  },
+  {
+    "name": "AnyProofDefinition",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type AnyProofDefinition = PolicyProofDefinition | ContractProofDefinition | StateMachineDefinition<any, any> | PredictiveProofDefinition | SagaProofDefinition<any>;"
+  },
+  {
     "name": "AnyServer",
     "kind": "type",
     "package": "@nifrajs/core",
@@ -1463,6 +1481,18 @@
     "signature": "export interface AssistantChunkView extends EventViewBase {\n    readonly kind: \"assistant.delta\" | \"assistant.message\";\n    readonly turnId: string;\n    /** Length of the assistant text. The text itself is never carried. */\n    readonly chars: number;\n}"
   },
   {
+    "name": "AssumedBoundaryRecord",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface AssumedBoundaryRecord {\n    readonly id: string;\n    readonly module: string;\n    readonly runtimeSchemaEnforced: boolean;\n    readonly assumptions: readonly string[];\n    readonly enforcedConstraints?: readonly string[];\n}"
+  },
+  {
+    "name": "AssumedBoundaryRecord",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface AssumedBoundaryRecord {\n    readonly id: string;\n    readonly module: string;\n    readonly runtimeSchemaEnforced: boolean;\n    readonly assumptions: readonly string[];\n    readonly enforcedConstraints?: readonly string[];\n}"
+  },
+  {
     "name": "AssuranceAttachment",
     "kind": "type",
     "package": "@nifrajs/core",
@@ -1480,7 +1510,7 @@
     "name": "AssuranceConfig",
     "kind": "interface",
     "package": "@nifrajs/core",
-    "signature": "export interface AssuranceConfig {\n    readonly source: unknown;\n    readonly policy: AssurancePolicy;\n    readonly capabilities?: CapabilityPolicy;\n    /** Off-request-path manifest artifact/signing integration. Private keys remain behind `signer`. */\n    readonly manifest?: {\n        /** Default `nifra.manifest.json`. */\n        readonly path?: string;\n        /** Resolve an operator key reference to a signer (KMS/HSM/local WebCrypto). */\n        readonly signer?: (keyRef: string) => NifraManifestSigner | Promise<NifraManifestSigner>;\n    };\n    /** Dynamic invariant execution is opt-in and must use a disposable/sandboxed target. */\n    readonly invariants?: InvariantsConfig;\n    /** Optional application-supplied rule packs appended after built-in verification rules. */\n    readonly rulePacks?: readonly AssuranceRulePack[];\n    /** Optional sink for an assurance bundle. The CLI validates the callable shape at runtime. */\n    readonly assureSink?: unknown;\n    /** Optional deterministic effect workloads for the tests gate. */\n    readonly idempotency?: readonly IdempotencyWorkload[];\n    /** Optional output-size budget for the assurance bundle's size gate. */\n    readonly size?: AssuranceSizeBudget;\n}",
+    "signature": "export interface AssuranceConfig {\n    readonly source: unknown;\n    readonly policy: AssurancePolicy;\n    readonly capabilities?: CapabilityPolicy;\n    /** Off-request-path manifest artifact/signing integration. Private keys remain behind `signer`. */\n    readonly manifest?: {\n        /** Default `nifra.manifest.json`. */\n        readonly path?: string;\n        /** Resolve an operator key reference to a signer (KMS/HSM/local WebCrypto). */\n        readonly signer?: (keyRef: string) => NifraManifestSigner | Promise<NifraManifestSigner>;\n    };\n    /** Dynamic invariant execution is opt-in and must use a disposable/sandboxed target. */\n    readonly invariants?: InvariantsConfig;\n    /** Formal verification (L5) configuration for `@nifrajs/verify` and `nifra verify`. */\n    readonly verification?: FormalVerificationConfig;\n    /** Optional application-supplied rule packs appended after built-in verification rules. */\n    readonly rulePacks?: readonly AssuranceRulePack[];\n    /** Optional sink for an assurance bundle. The CLI validates the callable shape at runtime. */\n    readonly assureSink?: unknown;\n    /** Optional deterministic effect workloads for the tests gate. */\n    readonly idempotency?: readonly IdempotencyWorkload[];\n    /** Optional output-size budget for the assurance bundle's size gate. */\n    readonly size?: AssuranceSizeBudget;\n}",
     "doc": "/** Select the policies and evidence used by the assurance checks. */"
   },
   {
@@ -1868,6 +1898,24 @@
     "signature": "export type Authorizer<Subject = unknown, Resource = unknown> = (request: AuthorizationRequest<Subject, Resource>) => boolean | Promise<boolean>;"
   },
   {
+    "name": "AutoExtractCoverage",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface AutoExtractCoverage {\n    readonly modulesScanned: number;\n    readonly pureModulesFound: number;\n    readonly routesDiscovered: number;\n    readonly routesAutoProved: number;\n    readonly stateMachinesAutoProved: number;\n    readonly predictiveCapabilitiesAutoProved: number;\n    readonly tlaModelsAutoProved: number;\n    readonly diffEquivalenceProofs: number;\n    readonly sqlScopeChecks: number;\n    readonly autoProofCount: number;\n    readonly skipped: readonly string[];\n}"
+  },
+  {
+    "name": "AutoExtractOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface AutoExtractOptions extends DiscoverProjectOptions {\n    /** Reflected Nifra app (`server()`) instance, when available. */\n    readonly source?: unknown;\n    /** Existing manual proof IDs so auto-extracted proofs never collide with explicit ones. */\n    readonly existingProofIds?: ReadonlySet<string>;\n    /** Optional model-checker backend preference. Default: `\"auto\"`. */\n    readonly modelChecker?: \"auto\" | \"nifra-bmc\" | \"tla-ts\";\n    /** Optional override for resolving the `tla` package (used in isolated tests). */\n    readonly tlaModuleSpecifier?: string;\n    /** Auto-inferred invariant names to exclude (Track 1B). */\n    readonly excludeInvariants?: readonly string[];\n    /** Module relative paths exempted from Drizzle SQL tenant-scope checks (Track 2B). */\n    readonly allowCrossTenantQueries?: readonly string[];\n    /** Optional git base ref (e.g. `\"origin/main\"`) for differential equivalence extraction (Track 1A). */\n    readonly diffBaseRef?: string;\n}"
+  },
+  {
+    "name": "AutoExtractReport",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface AutoExtractReport {\n    readonly project: DiscoveredProject;\n    readonly proofs: readonly AnyAutoProofDefinition[];\n    readonly includedModules: readonly string[];\n    /** Modules verified by the TLA-ts backend (hashed in Proof Certificate; checked by TLA-ts subset). */\n    readonly tlaModules: readonly string[];\n    readonly inferredBoundaries: readonly BoundaryAxiom[];\n    readonly sqlScope: SqlTenantScopeResult;\n    readonly coverage: AutoExtractCoverage;\n}"
+  },
+  {
     "name": "Await",
     "kind": "function",
     "package": "@nifrajs/web-preact",
@@ -1974,6 +2022,18 @@
     "kind": "type",
     "package": "@nifrajs/core",
     "signature": "export type BackendEvidenceProvider = () => ProjectEvidenceSnapshot | Promise<ProjectEvidenceSnapshot>;"
+  },
+  {
+    "name": "BackendExtractOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface BackendExtractOptions {\n    /** Reflected Nifra app (`server()`) instance, when available. */\n    readonly source?: unknown;\n    /** Auto-inferred invariant names to exclude (e.g. `[\"roleMonotonicity\", \"guestAlwaysDenied\"]`). */\n    readonly excludeInvariants?: readonly string[];\n}"
+  },
+  {
+    "name": "BackendExtractResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface BackendExtractResult {\n    readonly proofs: readonly AnyProofDefinition[];\n    readonly includedModules: readonly string[];\n    readonly routesDiscovered: number;\n    readonly routesAutoProved: number;\n    readonly skipped: readonly string[];\n}"
   },
   {
     "name": "BackendMount",
@@ -2293,6 +2353,86 @@
     "doc": "/**\n * The blocker's lifecycle. `unblocked` - idle, nothing intercepted. `blocked` - a navigation was halted\n * and is awaiting the app's decision (`proceed`/`reset` are live). `proceeding` - the app called\n * `proceed`; the held navigation is being replayed.\n */"
   },
   {
+    "name": "BloodAdapterOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodAdapterOptions extends RustAdapterOptions, WasmUrlOptions {\n}"
+  },
+  {
+    "name": "BloodClientEntry",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface RustClientEntry {\n    hydrate(container: Element, props: RenderProps): MountedRustRoute;\n    mount(container: Element, props: RenderProps): MountedRustRoute;\n}",
+    "doc": "/** Client-side route entry contract produced by `@nifrajs/web-rust/plugin` or handwritten islands. */"
+  },
+  {
+    "name": "BloodComponent",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type BloodComponent = RustComponent;"
+  },
+  {
+    "name": "BloodComponentProps",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type BloodComponentProps = RustComponentProps;"
+  },
+  {
+    "name": "BloodEffectViolation",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodEffectViolation {\n    readonly effect: string;\n    readonly line: number;\n}"
+  },
+  {
+    "name": "BloodIslandOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodIslandOptions extends WasmUrlOptions, PropsValidationOptions {\n    /** Stable island identifier (e.g. `\"counter\"`). */\n    readonly name: string;\n    /** Public URL of the compiled Blood `.wasm` module (must pass `isAllowedWasmUrl`). */\n    readonly wasmUrl: string;\n    /** When to download and hydrate the Blood island (default `\"visible\"`). */\n    readonly strategy?: IslandStrategy;\n    /** JSON-serializable initial props validated before SSR serialization and hydration. */\n    readonly props?: unknown;\n    /** Server-rendered semantic HTML shown immediately before WASM hydrates. */\n    readonly children?: RustRenderResult;\n}"
+  },
+  {
+    "name": "BloodPluginOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodPluginOptions {\n    /** Path to the Blood package manifest (`package.blood` or `workspace.blood`). */\n    readonly manifestPath: string;\n    /** Blood package or target name (e.g. `\"nifra-blood-counter\"`). */\n    readonly packageName: string;\n    /** Build profile (`\"debug\"` for fast dev rebuilds, `\"release\"` for isolated DB + `wasm-opt -Oz`). */\n    readonly profile?: \"debug\" | \"release\";\n    /** Public base URL where built `.wasm` assets are served (default `\"/assets\"`). */\n    readonly publicBase?: string;\n    /** Whether to run `wasm-opt -Oz` on release builds (default `true`). */\n    readonly optimizeWasm?: boolean;\n    /**\n     * Custom `--db` store directory. Release builds default to an isolated directory\n     * (`<manifestDir>/.nifra-blood-release-db`); a relative path is read from the manifest directory, so untrusted repo `.blood/` caches are never reused.\n     */\n    readonly dbPath?: string;\n    /** Optional pinned Blood compiler version (e.g. `\"0.0.19\"`) validated before compiling. */\n    readonly compilerVersion?: string;\n}",
+    "doc": "/**\n * `@nifrajs/web-blood/plugin` — Bun and Vite build/dev plugins for compiling Blood UI packages\n * to WebAssembly (`wasm32`) with isolated release `.blood/store` caches and optional `wasm-opt`.\n *\n * Kept in its own entry point so build-time code never links into runtime browser bundles.\n */"
+  },
+  {
+    "name": "BloodRenderResult",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type BloodRenderResult = RustRenderResult;"
+  },
+  {
+    "name": "BloodRouteContractInput",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodRouteContractInput {\n    readonly routeId: string;\n    readonly loader?: BloodSchemaInput;\n    readonly action?: BloodSchemaInput;\n    readonly params?: BloodSchemaInput;\n    readonly search?: BloodSchemaInput;\n}"
+  },
+  {
+    "name": "BloodSchemaInput",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type BloodSchemaInput = BloodSchemaNode | {\n    readonly jsonSchema: BloodSchemaNode;\n};"
+  },
+  {
+    "name": "BloodSchemaNode",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodSchemaNode extends Omit<JsonSchemaNode, \"properties\" | \"items\" | \"anyOf\" | \"oneOf\" | \"additionalProperties\"> {\n    readonly properties?: Readonly<Record<string, BloodSchemaNode>>;\n    readonly items?: BloodSchemaNode;\n    readonly anyOf?: readonly BloodSchemaNode[];\n    readonly oneOf?: readonly BloodSchemaNode[];\n    readonly additionalProperties?: boolean | BloodSchemaNode | undefined;\n    readonly minimum?: number;\n    readonly maximum?: number;\n    readonly minLength?: number;\n    readonly maxLength?: number;\n}"
+  },
+  {
+    "name": "BloodSsrEngine",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type BloodSsrEngine = RustSsrEngine;"
+  },
+  {
+    "name": "BloodWasmBuildPlan",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodWasmBuildPlan {\n    /** Run every planned command here: Blood finds `package.blood` from its working directory. */\n    readonly cwd: string;\n    readonly checkArgs: readonly string[];\n    readonly buildArgs: readonly string[];\n    readonly wasmOptArgs: readonly string[] | null;\n    readonly outputWasmPath: string;\n    readonly publicUrl: string;\n    readonly dbPath: string | null;\n    readonly compilerVersion: string | null;\n}"
+  },
+  {
     "name": "BodyLimitOptions",
     "kind": "interface",
     "package": "@nifrajs/middleware",
@@ -2324,6 +2464,32 @@
     "package": "@nifrajs/web",
     "signature": "export type Boundary<Data, UI> = StaticBoundary<Data, UI> | DynamicBoundary<Data, UI> | SharedBoundary<Data, UI> | InterceptBoundary<Data, UI>;",
     "doc": "/** A discriminated union: the `mode` selects the context type accepted by `load`. */"
+  },
+  {
+    "name": "BoundaryAssumptionError",
+    "kind": "class",
+    "package": "@nifrajs/verify",
+    "signature": "export declare class BoundaryAssumptionError extends Error {\n    readonly boundaryId: string;\n    readonly issues: readonly string[];\n    constructor(boundaryId: string, issues: readonly string[]);\n}"
+  },
+  {
+    "name": "BoundaryAssumptionError",
+    "kind": "class",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare class BoundaryAssumptionError extends Error {\n    readonly boundaryId: string;\n    readonly issues: readonly string[];\n    constructor(boundaryId: string, issues: readonly string[]);\n}"
+  },
+  {
+    "name": "BoundaryAxiom",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface BoundaryAxiom<TInput = unknown, TOutput = unknown> {\n    readonly kind: \"boundary-axiom\";\n    readonly id: string;\n    readonly module?: string;\n    readonly assumptions: readonly string[];\n    readonly validateOutput?: (value: unknown) => TOutput;\n    readonly execute?: (input: TInput) => Promise<TOutput> | TOutput;\n}",
+    "doc": "/** Explicit audited boundary for external I/O inside a verified module. */"
+  },
+  {
+    "name": "BoundaryAxiom",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface BoundaryAxiom<TInput = unknown, TOutput = unknown> {\n    readonly kind: \"boundary-axiom\";\n    readonly id: string;\n    readonly module?: string;\n    readonly assumptions: readonly string[];\n    readonly validateOutput?: (value: unknown) => TOutput;\n    readonly execute?: (input: TInput) => Promise<TOutput> | TOutput;\n}",
+    "doc": "/** Explicit audited boundary for external I/O inside a verified module. */"
   },
   {
     "name": "BoundaryCommand",
@@ -2439,6 +2605,18 @@
     "signature": "export type BoundaryStatus = \"unresolved\" | \"pending\" | \"ready\" | \"error\";"
   },
   {
+    "name": "BoundaryValidator",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type BoundaryValidator<T> = StandardSchemaValidatorLike<T> | ((value: unknown) => value is T);"
+  },
+  {
+    "name": "BoundaryValidator",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type BoundaryValidator<T> = StandardSchemaValidatorLike<T> | ((value: unknown) => value is T);"
+  },
+  {
     "name": "BoundedSubagentRunner",
     "kind": "class",
     "package": "@nifrajs/coding-agent",
@@ -2456,6 +2634,13 @@
     "kind": "type",
     "package": "@nifrajs/agent-protocol",
     "signature": "export type BoundedTransportRead = {\n    readonly ok: true;\n    readonly bytes: Uint8Array;\n} | {\n    readonly ok: false;\n    readonly reason: \"too-large\" | \"read-error\";\n    readonly error?: unknown;\n};"
+  },
+  {
+    "name": "BridgeDocument",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BridgeDocument {\n    createElement(tag: \"template\"): HTMLTemplateElement;\n    createDocumentFragment(): DocumentFragment;\n}",
+    "doc": "/** Minimal Document factory surface (defaults to browser `document`; injectable for tests). */"
   },
   {
     "name": "BridgeDocument",
@@ -2529,6 +2714,18 @@
     "package": "@nifrajs/core",
     "signature": "export interface BuildNifraManifestInput {\n    /** Runtime route source, retained for compatibility with callers that have not built a snapshot. */\n    readonly source?: unknown;\n    /** Canonical offline evidence; when supplied, no second route reflection is performed. */\n    readonly evidence?: ProjectEvidenceSnapshot;\n    readonly assurance?: AssuranceReport;\n    readonly capabilities?: CapabilityAssuranceReport;\n}",
     "doc": "/** Provide route and policy evidence for manifest construction. */"
+  },
+  {
+    "name": "BuildProofCertificateInput",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface BuildProofCertificateInput {\n    readonly manifestContentHash: string;\n    readonly solvers: ProofCertificateSolvers;\n    readonly verifiedModules: readonly VerifiedModuleDigest[];\n    readonly obligations: readonly DischargedObligation[];\n    readonly assumedBoundaries?: readonly AssumedBoundaryRecord[];\n}"
+  },
+  {
+    "name": "BuildProofCertificateInput",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface BuildProofCertificateInput {\n    readonly manifestContentHash: string;\n    readonly solvers: ProofCertificateSolvers;\n    readonly verifiedModules: readonly VerifiedModuleDigest[];\n    readonly obligations: readonly DischargedObligation[];\n    readonly assumedBoundaries?: readonly AssumedBoundaryRecord[];\n}"
   },
   {
     "name": "BuildServerOptions",
@@ -3538,6 +3735,18 @@
     "signature": "export interface CertifiableStoredJob {\n    readonly id: string;\n    readonly name: string;\n    readonly payload: unknown;\n    readonly attempt: number;\n    readonly maxAttempts: number;\n    readonly traceparent?: string;\n}"
   },
   {
+    "name": "CertificateObligation",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface CertificateObligation {\n    readonly id: string;\n    readonly kind: ObligationKind;\n    readonly module: string;\n    readonly specHash: string;\n    readonly status: \"proved\";\n    readonly solverMs: number;\n    readonly exploredStates?: number;\n}"
+  },
+  {
+    "name": "CertificateObligation",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface CertificateObligation {\n    readonly id: string;\n    readonly kind: ObligationKind;\n    readonly module: string;\n    readonly specHash: string;\n    readonly status: \"proved\";\n    readonly solverMs: number;\n    readonly exploredStates?: number;\n}"
+  },
+  {
     "name": "CertificationCapabilityEvidence",
     "kind": "interface",
     "package": "@nifrajs/testing",
@@ -4432,6 +4641,30 @@
     "signature": "export interface ContractLabWitness {\n    readonly id: string;\n    readonly request: {\n        readonly method: string;\n        readonly path: string;\n        readonly headers?: Readonly<Record<string, string>>;\n        readonly body?: string;\n    };\n    readonly expected: {\n        readonly status: number;\n        readonly contentType: \"json\" | \"text\";\n        readonly headers?: Readonly<Record<string, string>>;\n        readonly body: unknown;\n    };\n}"
   },
   {
+    "name": "ContractProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ContractProofDefinition {\n    readonly kind: \"contract-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly input: Readonly<Record<string, DomainType>>;\n    /** Optional precondition over input fields. */\n    readonly requires?: (...args: any[]) => boolean;\n    /** Pure handler function computing a scalar or record output from input. */\n    readonly handler: (...args: any[]) => unknown;\n    /** Named postconditions taking `(input, result)` (or `(...inputArgs, result)`). */\n    readonly ensures: Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
+  },
+  {
+    "name": "ContractProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ContractProofDefinition {\n    readonly kind: \"contract-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly input: Readonly<Record<string, DomainType>>;\n    /** Optional precondition over input fields. */\n    readonly requires?: (...args: any[]) => boolean;\n    /** Pure handler function computing a scalar or record output from input. */\n    readonly handler: (...args: any[]) => unknown;\n    /** Named postconditions taking `(input, result)` (or `(...inputArgs, result)`). */\n    readonly ensures: Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
+  },
+  {
+    "name": "ContractProofInput",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ContractProofInput extends Omit<ContractProofDefinition, \"kind\" | \"ensures\"> {\n    readonly ensures: ((...args: any[]) => boolean) | Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
+  },
+  {
+    "name": "ContractProofInput",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ContractProofInput extends Omit<ContractProofDefinition, \"kind\" | \"ensures\"> {\n    readonly ensures: ((...args: any[]) => boolean) | Readonly<Record<string, (...args: any[]) => boolean>>;\n}"
+  },
+  {
     "name": "ContractReplay",
     "kind": "interface",
     "package": "@nifrajs/testing",
@@ -4962,6 +5195,25 @@
     "package": "@nifrajs/core",
     "signature": "export declare const DEFAULT_MAX_ENTRIES = 1000;",
     "doc": "/** Per-request entry bound. Generous for real handlers, small enough to stop a runaway loop. */"
+  },
+  {
+    "name": "DEFAULT_MAX_PROPS_BYTES",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const DEFAULT_MAX_PROPS_BYTES = 262144;",
+    "doc": "/**\n * `@nifrajs/web-blood/security` — Security boundary guards for pre-alpha Blood/WASM modules.\n *\n * Enforces:\n * - Same-origin (or explicitly allowlisted HTTPS origin) `.wasm` URLs without path traversal\n *   (including percent-encoded `%2e%2e`, backslashes, and NUL bytes).\n * - Bounded, prototype-pollution-free JSON props payloads with a key-count cap to mitigate\n *   Blood's pre-alpha `std.Map` Hash DoS caveat before data enters WASM linear memory.\n * - Multi-line, comment-aware browser-target effect auditing so server-only Blood `needs { ... }`\n *   capabilities cannot silently enter client bundles.\n */"
+  },
+  {
+    "name": "DEFAULT_MAX_PROPS_DEPTH",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const DEFAULT_MAX_PROPS_DEPTH = 32;"
+  },
+  {
+    "name": "DEFAULT_MAX_PROPS_KEYS",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const DEFAULT_MAX_PROPS_KEYS = 512;"
   },
   {
     "name": "DEFAULT_TOOL_MAX_BYTES",
@@ -5978,11 +6230,73 @@
     "doc": "/** Classify how a route change affects consumers. */"
   },
   {
+    "name": "DischargedObligation",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DischargedObligation {\n    readonly id: string;\n    readonly kind: ObligationKind;\n    readonly module: string;\n    readonly specHash: string;\n    readonly status: \"proved\" | \"refuted\" | \"unknown\" | \"error\";\n    readonly solverMs: number;\n    readonly exploredStates?: number;\n    readonly counterexample?: Readonly<Record<string, string | number | boolean>>;\n    readonly error?: string;\n}"
+  },
+  {
+    "name": "DischargedObligation",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface DischargedObligation {\n    readonly id: string;\n    readonly kind: ObligationKind;\n    readonly module: string;\n    readonly specHash: string;\n    readonly status: \"proved\" | \"refuted\" | \"unknown\" | \"error\";\n    readonly solverMs: number;\n    readonly exploredStates?: number;\n    readonly counterexample?: Readonly<Record<string, string | number | boolean>>;\n    readonly error?: string;\n}"
+  },
+  {
+    "name": "DiscoverProjectOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DiscoverProjectOptions {\n    /** Optional relative subdirectories or files to scan. Defaults to the project root. */\n    readonly roots?: readonly string[];\n    /** Skip files matching these relative paths (e.g. `nifra.assurance.ts`). */\n    readonly exclude?: ReadonlySet<string>;\n}"
+  },
+  {
     "name": "DiscoverRoutesOptions",
     "kind": "interface",
     "package": "@nifrajs/web",
     "signature": "export interface DiscoverRoutesOptions {\n    /** Appended (as `?<importQuery>`) to each route's dynamic import - the dev server sets a\n     * changing value to bust Bun's module cache so SSR picks up edited route files. Ignored when\n     * {@link load} is supplied, which does its own cache handling. */\n    readonly importQuery?: string;\n    /**\n     * Load a route module by its absolute path, instead of a bare dynamic `import()`.\n     *\n     * This is what lets a pipeline own SSR resolution. A bare `import()` always resolves through the\n     * RUNTIME - Bun - so the Vite dev server ended up serving the client while Bun resolved the server,\n     * two resolvers disagreeing about one specifier in a single process. That is the dual-React bug and\n     * the reason `resolve.dedupe` never reached SSR: the alias governs Vite, and SSR never asked Vite.\n     *\n     * Pass `vite.ssrLoadModule` here and the Vite pipeline resolves both halves. Omit it and Bun does,\n     * which is correct for the Bun pipeline. Either way one toolchain owns the phase.\n     */\n    readonly load?: (absolutePath: string) => Promise<unknown>;\n}",
     "doc": "/** Options for {@link discoverRoutes}. */"
+  },
+  {
+    "name": "DiscoveredFunction",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DiscoveredFunction {\n    readonly name: string;\n    readonly params: readonly {\n        readonly name: string;\n        readonly typeText?: string;\n    }[];\n    readonly returnTypeText?: string;\n    readonly isAsync: boolean;\n}"
+  },
+  {
+    "name": "DiscoveredInterface",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DiscoveredInterface {\n    readonly name: string;\n    readonly fields: Readonly<Record<string, string>>;\n}"
+  },
+  {
+    "name": "DiscoveredModule",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DiscoveredModule {\n    readonly absPath: string;\n    readonly relPath: string;\n    readonly target: \"backend\" | \"frontend\";\n    readonly content: string;\n    readonly hasDirective: boolean;\n    readonly subsetOk: boolean;\n    readonly exportedFunctions: readonly DiscoveredFunction[];\n    readonly exportedCapabilities: readonly string[];\n    readonly typeAliases: Readonly<Record<string, DiscoveredTypeAlias>>;\n    readonly interfaces: Readonly<Record<string, DiscoveredInterface>>;\n    readonly externalImports: readonly string[];\n}"
+  },
+  {
+    "name": "DiscoveredProject",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DiscoveredProject {\n    readonly cwd: string;\n    readonly modules: readonly DiscoveredModule[];\n    readonly pureModules: readonly DiscoveredModule[];\n    readonly inferredBoundaries: readonly BoundaryAxiom[];\n}"
+  },
+  {
+    "name": "DiscoveredRoute",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DiscoveredRoute {\n    readonly method: string;\n    readonly path: string;\n    readonly tags?: readonly string[];\n}",
+    "doc": "/**\n * Framework-agnostic extension interfaces (`VerifyPreset`, `RouteDiscoverer`, `RouteSelector`)\n * for plugging any web framework (Nifra, Next.js, Hono, Express, Fastify, SvelteKit, etc.)\n * into `@nifrajs/verify-core` without coupling core to any framework.\n */"
+  },
+  {
+    "name": "DiscoveredRoute",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface DiscoveredRoute {\n    readonly method: string;\n    readonly path: string;\n    readonly tags?: readonly string[];\n}",
+    "doc": "/**\n * Framework-agnostic extension interfaces (`VerifyPreset`, `RouteDiscoverer`, `RouteSelector`)\n * for plugging any web framework (Nifra, Next.js, Hono, Express, Fastify, SvelteKit, etc.)\n * into `@nifrajs/verify-core` without coupling core to any framework.\n */"
+  },
+  {
+    "name": "DiscoveredTypeAlias",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface DiscoveredTypeAlias {\n    readonly name: string;\n    readonly stringLiterals?: readonly string[];\n}"
   },
   {
     "name": "DispatchBoundary",
@@ -6025,8 +6339,28 @@
   {
     "name": "DomBridge",
     "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface DomBridge {\n    /** Direct access to the dense node table (`nodes[1]` is the mounted root). */\n    readonly nodes: (Node | null)[];\n    /** Interned static string table (`strings[0] === \"\"`). */\n    readonly strings: string[];\n    /** Decodes the startup `[u16 len_le, utf8...]` string intern blob from WASM linear memory. */\n    initStrings(ptr: number, len: number): void;\n    /** Executes all queued 3-lane opcodes in one tight synchronous loop. */\n    flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number): void;\n    /** Removes all delegated root event listeners installed by this bridge instance. */\n    dispose(): void;\n}"
+  },
+  {
+    "name": "DomBridge",
+    "kind": "interface",
     "package": "@nifrajs/web-rust",
     "signature": "export interface DomBridge {\n    /** Direct access to the dense node table (`nodes[1]` is the mounted root). */\n    readonly nodes: (Node | null)[];\n    /** Interned static string table (`strings[0] === \"\"`). */\n    readonly strings: string[];\n    /** Decodes the startup `[u16 len_le, utf8...]` string intern blob from WASM linear memory. */\n    initStrings(ptr: number, len: number): void;\n    /** Executes all queued 3-lane opcodes in one tight synchronous loop. */\n    flush(opsPtr: number, opsLen: number, strPtr: number, f64Ptr: number): void;\n    /** Removes all delegated root event listeners installed by this bridge instance. */\n    dispose(): void;\n}"
+  },
+  {
+    "name": "DomainType",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type DomainType = {\n    readonly kind: \"bool\";\n} | {\n    readonly kind: \"int\";\n    readonly min?: number;\n    readonly max?: number;\n} | {\n    readonly kind: \"real\";\n    readonly min?: number;\n    readonly max?: number;\n} | {\n    readonly kind: \"string\";\n    readonly nonEmpty?: boolean;\n} | {\n    readonly kind: \"enum\";\n    readonly values: readonly string[];\n} | {\n    readonly kind: \"object\";\n    readonly fields: Readonly<Record<string, DomainType>>;\n};",
+    "doc": "/**\n * Domain types and TypeScript AST -> SMT-LIB2 compiler for `@nifrajs/verify`.\n *\n * Lowers pure TypeScript functions (guards, preconditions, handlers, postconditions) written in\n * the `\"use nifra-verified\"` subset into SMT-LIB2 declarations and assertions.\n */"
+  },
+  {
+    "name": "DomainType",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type DomainType = {\n    readonly kind: \"bool\";\n} | {\n    readonly kind: \"int\";\n    readonly min?: number;\n    readonly max?: number;\n} | {\n    readonly kind: \"real\";\n    readonly min?: number;\n    readonly max?: number;\n} | {\n    readonly kind: \"string\";\n    readonly nonEmpty?: boolean;\n} | {\n    readonly kind: \"enum\";\n    readonly values: readonly string[];\n} | {\n    readonly kind: \"object\";\n    readonly fields: Readonly<Record<string, DomainType>>;\n};",
+    "doc": "/**\n * Domain types and TypeScript AST -> SMT-LIB2 compiler for `@nifrajs/verify`.\n *\n * Lowers pure TypeScript functions (guards, preconditions, handlers, postconditions) written in\n * the `\"use nifra-verified\"` subset into SMT-LIB2 declarations and assertions.\n */"
   },
   {
     "name": "DraftCookieControls",
@@ -6289,8 +6623,20 @@
   {
     "name": "EVT_CHANGE",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_CHANGE = 2;"
+  },
+  {
+    "name": "EVT_CHANGE",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const EVT_CHANGE = 2;"
+  },
+  {
+    "name": "EVT_CLICK",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_CLICK = 0;"
   },
   {
     "name": "EVT_CLICK",
@@ -6301,8 +6647,20 @@
   {
     "name": "EVT_FOCUSIN",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_FOCUSIN = 5;"
+  },
+  {
+    "name": "EVT_FOCUSIN",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const EVT_FOCUSIN = 5;"
+  },
+  {
+    "name": "EVT_FOCUSOUT",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_FOCUSOUT = 6;"
   },
   {
     "name": "EVT_FOCUSOUT",
@@ -6313,8 +6671,20 @@
   {
     "name": "EVT_INPUT",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_INPUT = 1;"
+  },
+  {
+    "name": "EVT_INPUT",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const EVT_INPUT = 1;"
+  },
+  {
+    "name": "EVT_KEYDOWN",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_KEYDOWN = 4;"
   },
   {
     "name": "EVT_KEYDOWN",
@@ -6325,14 +6695,32 @@
   {
     "name": "EVT_NAMES",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_NAMES: readonly [\"click\", \"input\", \"change\", \"submit\", \"keydown\", \"focusin\", \"focusout\", \"pointerdown\"];"
+  },
+  {
+    "name": "EVT_NAMES",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const EVT_NAMES: readonly [\"click\", \"input\", \"change\", \"submit\", \"keydown\", \"focusin\", \"focusout\", \"pointerdown\"];"
   },
   {
     "name": "EVT_POINTERDOWN",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_POINTERDOWN = 7;"
+  },
+  {
+    "name": "EVT_POINTERDOWN",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const EVT_POINTERDOWN = 7;"
+  },
+  {
+    "name": "EVT_SUBMIT",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const EVT_SUBMIT = 3;"
   },
   {
     "name": "EVT_SUBMIT",
@@ -6659,6 +7047,24 @@
     "doc": "/** A schema per variable name. */"
   },
   {
+    "name": "EquivalenceProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface EquivalenceProofDefinition {\n    readonly kind: \"equivalence-proof\";\n    readonly id: string;\n    readonly module: string;\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Previous implementation (function value or static source string from base git revision). */\n    readonly before: Function | string;\n    /** Updated implementation (function value or static source string). */\n    readonly after: Function | string;\n}"
+  },
+  {
+    "name": "EquivalenceProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface EquivalenceProofDefinition {\n    readonly kind: \"equivalence-proof\";\n    readonly id: string;\n    readonly module: string;\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Previous implementation (function value or static source string from base git revision). */\n    readonly before: Function | string;\n    /** Updated implementation (function value or static source string). */\n    readonly after: Function | string;\n}"
+  },
+  {
+    "name": "ErrorBoundaryElement",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface ErrorBoundaryElement {\n    readonly [ERROR_BOUNDARY_BRAND]: true;\n    readonly fallback: (props: {\n        readonly data: {\n            readonly name: string;\n            readonly message: string;\n        };\n    }) => unknown;\n}"
+  },
+  {
     "name": "ErrorBoundaryElement",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
@@ -6962,6 +7368,13 @@
     "package": "@nifrajs/core",
     "signature": "export declare const FILE_TYPE_PREFIX_BYTES = 32;",
     "doc": "/**\n * How many leading bytes {@link detectFileType} looks at. Reading this many from the start of a file\n * (`file.slice(0, FILE_TYPE_PREFIX_BYTES)`) is enough for every type it knows: it reaches the first four\n * compatible brands of an ISO-BMFF `ftyp` box, where an AVIF with the generic `mif1` brand says `avif`.\n */"
+  },
+  {
+    "name": "FORBIDDEN_BROWSER_EFFECTS",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const FORBIDDEN_BROWSER_EFFECTS: ReadonlySet<string>;",
+    "doc": "/** Blood capabilities/packages that must never be required by browser-targeted WASM islands. */"
   },
   {
     "name": "FORBIDDEN_CONTENT_KEYS",
@@ -7371,6 +7784,18 @@
     "signature": "export interface FixRecipe {\n    readonly id: string;\n    readonly description: string;\n    /** Run only by `nifra fix --code <code>`: the change it makes is a decision a person reviews first. */\n    readonly onlyWhenNamed?: true;\n    apply(root: string, diagnostic: Diagnostic): Promise<readonly string[]>;\n    readonly verify: string;\n}"
   },
   {
+    "name": "FlattenedDomain",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface FlattenedDomain {\n    readonly declarations: readonly string[];\n    readonly constraints: readonly string[];\n    readonly env: ReadonlyMap<string, SmtValue>;\n    readonly symbolToPath: ReadonlyMap<string, string>;\n}"
+  },
+  {
+    "name": "FlattenedDomain",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface FlattenedDomain {\n    readonly declarations: readonly string[];\n    readonly constraints: readonly string[];\n    readonly env: ReadonlyMap<string, SmtValue>;\n    readonly symbolToPath: ReadonlyMap<string, string>;\n}"
+  },
+  {
     "name": "FlyOptions",
     "kind": "interface",
     "package": "@nifrajs/deploy-fly",
@@ -7460,6 +7885,13 @@
     "package": "@nifrajs/kit",
     "signature": "export type FormOrigins = ReadonlyArray<string> | ((origin: string) => boolean);",
     "doc": "/** Additional origins allowed to post browser forms. */"
+  },
+  {
+    "name": "FormalVerificationConfig",
+    "kind": "interface",
+    "package": "@nifrajs/core",
+    "signature": "export interface FormalVerificationConfig {\n    /** Automatically extract backend & UI proof obligations with zero extra proof code. Default: `true`. */\n    readonly auto?: boolean;\n    /** Model-checker backend for UI/stateful proofs (`\"auto\"` uses `tla-ts` when installed, falling back to `\"nifra-bmc\"`). */\n    readonly modelChecker?: \"auto\" | \"nifra-bmc\" | \"tla-ts\";\n    /** Optional invariant names to skip during zero-code auto-extraction (e.g., `[\"roleMonotonicity\"]`). */\n    readonly excludeInvariants?: readonly string[];\n    /** Explicit table/file exemptions for static SQL tenant-scope checking (Track 2B). */\n    readonly allowCrossTenantQueries?: readonly string[];\n    /** Relative file paths of `\"use nifra-verified\"` modules to check against the AST subset gate. */\n    readonly include?: readonly string[];\n    /** Policy and contract proof definitions exported by the app. */\n    readonly proofs?: readonly unknown[];\n    /** Explicit external I/O boundary axioms declared by verified modules. */\n    readonly boundaries?: readonly unknown[];\n    /** Proof Certificate output path. Default `nifra.proof.json`. */\n    readonly certificatePath?: string;\n    /** Resolve an operator key reference to an Ed25519 signer (falls back to `manifest.signer`). */\n    readonly signer?: (keyRef: string) => NifraManifestSigner | Promise<NifraManifestSigner>;\n    /** Resolve a `keyId` to its Ed25519 public key when verifying `nifra.proof.json.sig`. */\n    readonly publicKey?: (keyId: string) => CryptoKey | Promise<CryptoKey>;\n    /** When true, `--verify-cert` and L5 fail closed unless a valid Ed25519 `.sig` sidecar exists. */\n    readonly requireSignature?: boolean;\n    /** Deterministic Z3 resource limit per obligation. Default 500_000. */\n    readonly z3Rlimit?: number;\n    /** Per-obligation wall-clock timeout in milliseconds. Default 5_000. */\n    readonly timeoutMs?: number;\n    /** Maximum distinct states explored per frontend model check. Default 50_000. */\n    readonly maxStates?: number;\n    /** Require every route matching any of these selectors to carry a discharged authz/contract proof. */\n    readonly requireRouteProofs?: readonly AssuranceRouteSelector[];\n}",
+    "doc": "/** Configure L5 formal verification for `@nifrajs/verify` and `nifra verify`. */"
   },
   {
     "name": "Formatter",
@@ -8038,6 +8470,12 @@
     "signature": "export interface HttpAgentTransportOptions {\n    /** RPC origin, e.g. `http://127.0.0.1:8787`. The `/rpc` path is appended. */\n    readonly endpoint: string;\n    /** Per-request bearer-token source. Never stored; only the header value is used and discarded. */\n    readonly authorize?: AuthProvider;\n    /** Injectable fetch for tests and non-DOM hosts. Defaults to the ambient `fetch`. */\n    readonly fetch?: typeof fetch;\n    /** Maximum response bytes retained by command and SSE reads. Defaults to 8 MiB. */\n    readonly maxResponseBytes?: number;\n}"
   },
   {
+    "name": "HydrateBloodIslandsOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface HydrateBloodIslandsOptions extends WasmUrlOptions, PropsValidationOptions {\n    /** Custom loader override (defaults to `loadWasmBridge(host, fetch(wasmUrl))`). */\n    readonly load?: (host: Element, meta: {\n        readonly name: string;\n        readonly wasmUrl: string;\n        readonly props: unknown;\n    }) => Promise<NifraWasmInstance | undefined> | undefined;\n    /** Optional callback invoked when a host is skipped due to a security policy violation. */\n    readonly onRejected?: (host: Element, reason: string) => void;\n    /** Optional callback invoked when fetching or instantiating an island fails. */\n    readonly onError?: (host: Element, error: unknown) => void;\n}"
+  },
+  {
     "name": "HydrateCanvasesOptions",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
@@ -8381,6 +8819,18 @@
     "package": "@nifrajs/web",
     "signature": "export interface IdentityEpochContext {\n    readonly request: Request;\n    readonly set: {\n        cookie(name: string, value: string, options?: CookieOptions): void;\n    };\n}",
     "doc": "/** The response-cookie surface {@link rotateIdentityEpoch} needs: nifra's handler context. */"
+  },
+  {
+    "name": "IdentityIsolationRule",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface IdentityIsolationRule<State> {\n    /** Extract the active user/session identity key (e.g. `state.userId`). */\n    readonly identityOf: (state: State) => string | null | undefined;\n    /** Extract the cached view/query data stored in state. */\n    readonly cachedDataOf: (state: State) => unknown;\n    /** Predicate returning true when the cache is empty/cleared. Default: `val === null || val === undefined`. */\n    readonly isEmptyCache?: (cached: unknown) => boolean;\n}"
+  },
+  {
+    "name": "IdentityIsolationRule",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface IdentityIsolationRule<State> {\n    /** Extract the active user/session identity key (e.g. `state.userId`). */\n    readonly identityOf: (state: State) => string | null | undefined;\n    /** Extract the cached view/query data stored in state. */\n    readonly cachedDataOf: (state: State) => unknown;\n    /** Predicate returning true when the cache is empty/cleared. Default: `val === null || val === undefined`. */\n    readonly isEmptyCache?: (cached: unknown) => boolean;\n}"
   },
   {
     "name": "IdentityPlugin",
@@ -9156,6 +9606,13 @@
   {
     "name": "JsonSchemaNode",
     "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface JsonSchemaNode {\n    readonly type?: string | readonly string[];\n    readonly properties?: Readonly<Record<string, JsonSchemaNode>>;\n    readonly required?: readonly string[];\n    readonly items?: JsonSchemaNode;\n    readonly enum?: readonly unknown[];\n    readonly const?: unknown;\n    readonly anyOf?: readonly JsonSchemaNode[];\n    readonly oneOf?: readonly JsonSchemaNode[];\n    readonly additionalProperties?: boolean | JsonSchemaNode | undefined;\n    readonly description?: string;\n}",
+    "doc": "/**\n * `@nifrajs/web-rust/contracts` — `@nifrajs/schema` (JSON Schema) to Rust `serde` struct codegen.\n *\n * Emits deterministic Rust types for route `loader`, `action`, `params`, and `search` contracts so\n * `nifra check` + `cargo check` catch backend-to-Rust-UI drift at compile time.\n */"
+  },
+  {
+    "name": "JsonSchemaNode",
+    "kind": "interface",
     "package": "@nifrajs/web-rust",
     "signature": "export interface JsonSchemaNode {\n    readonly type?: string | readonly string[];\n    readonly properties?: Readonly<Record<string, JsonSchemaNode>>;\n    readonly required?: readonly string[];\n    readonly items?: JsonSchemaNode;\n    readonly enum?: readonly unknown[];\n    readonly const?: unknown;\n    readonly anyOf?: readonly JsonSchemaNode[];\n    readonly oneOf?: readonly JsonSchemaNode[];\n    readonly additionalProperties?: boolean | JsonSchemaNode | undefined;\n    readonly description?: string;\n}",
     "doc": "/**\n * `@nifrajs/web-rust/contracts` — `@nifrajs/schema` (JSON Schema) to Rust `serde` struct codegen.\n *\n * Emits deterministic Rust types for route `loader`, `action`, `params`, and `search` contracts so\n * `nifra check` + `cargo check` catch backend-to-Rust-UI drift at compile time.\n */"
@@ -9772,8 +10229,14 @@
   {
     "name": "LoadWasmBridgeOptions",
     "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n    /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */\n    readonly maxPropsBytes?: number;\n    /**\n     * Aborting before the guest starts rejects the load at once, so a stopped island never touches the\n     * DOM. It does not cancel a response still in flight: pass the signal to your own `fetch` for that.\n     */\n    readonly signal?: AbortSignal;\n}"
+  },
+  {
+    "name": "LoadWasmBridgeOptions",
+    "kind": "interface",
     "package": "@nifrajs/web-rust",
-    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n}"
+    "signature": "export interface LoadWasmBridgeOptions {\n    readonly doc?: BridgeDocument;\n    /** Optional initial JSON-serializable props passed to `nifra_init_props(ptr, len)` before `nifra_start()`. */\n    readonly props?: unknown;\n    /** Maximum UTF-8 byte length allowed for serialized `props` copied into WASM memory (default 256 KiB). */\n    readonly maxPropsBytes?: number;\n    /**\n     * Aborting before the guest starts rejects the load at once, so a stopped island never touches the\n     * DOM. It does not cancel a response still in flight: pass the signal to your own `fetch` for that.\n     */\n    readonly signal?: AbortSignal;\n}"
   },
   {
     "name": "LoadedRouteSlot",
@@ -11108,6 +11571,13 @@
     "doc": "/** A fetch app that may also participate in adapter-owned WebSocket upgrades when mounted. */"
   },
   {
+    "name": "MountedBloodRoute",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface MountedRustRoute {\n    /** Updates reactive root signals in place on same-route navigation/revalidation (preserves focus/scroll). */\n    update(props: RenderProps): void;\n    /** Disposes the Rust `Owner` scope and detaches event handlers on route change. */\n    dispose(): void;\n}",
+    "doc": "/** Lifecycle handle returned by a mounted or hydrated Rust/WASM route root. */"
+  },
+  {
     "name": "MountedRustCanvas",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
@@ -11362,6 +11832,19 @@
     "doc": "/** Mark a platform address that was derived from the request's forwarding chain. */"
   },
   {
+    "name": "NIFRA_SERVER_ONLY_PACKAGES",
+    "kind": "const",
+    "package": "@nifrajs/verify",
+    "signature": "export declare const NIFRA_SERVER_ONLY_PACKAGES: readonly string[];",
+    "doc": "/** Nifra-specific server-only packages forbidden inside verified frontend modules. */"
+  },
+  {
+    "name": "NODE_NULL",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const NODE_NULL = 0;"
+  },
+  {
     "name": "NODE_NULL",
     "kind": "const",
     "package": "@nifrajs/web-rust",
@@ -11370,8 +11853,21 @@
   {
     "name": "NODE_ROOT",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const NODE_ROOT = 1;"
+  },
+  {
+    "name": "NODE_ROOT",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const NODE_ROOT = 1;"
+  },
+  {
+    "name": "NamedSlot",
+    "kind": "class",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare class NamedSlot {\n    readonly name: string;\n    readonly content: RustRenderResult;\n    constructor(name: string, content: RustRenderResult);\n}",
+    "doc": "/** Named `x-nifra-swap` slot wrapper captured by `renderSlot`. */"
   },
   {
     "name": "NamedSlot",
@@ -11638,6 +12134,20 @@
     "signature": "export interface NifraBackendOptions {\n    readonly model: NativeModelPort;\n    readonly tools?: readonly NativeTool[];\n    readonly approval?: NativeApprovalPort;\n    /**\n     * Maximum time a protocol-visible native approval may remain unresolved (default 5 minutes, at\n     * most 24 h). `\"never\"` removes the timer: the approval waits for an answer, a cancel, the end of\n     * its turn, or session close.\n     */\n    readonly approvalTimeoutMs?: ApprovalTimeout;\n    /**\n     * Longest the approval port's `review` may take before the call goes on to an approval (default\n     * 30 s, at most 10 minutes).\n     */\n    readonly reviewTimeoutMs?: number;\n    readonly maxSteps?: number;\n    /** Longest message `send` accepts (default 64 KiB). */\n    readonly maxMessageChars?: number;\n    /**\n     * Longest reply the model may give in one turn (default 1 MiB); past it the reply is cut with\n     * a marker. A reply longer than one event's text travels as consecutive `assistant.message`\n     * events, and the model's history keeps it whole.\n     */\n    readonly maxReplyChars?: number;\n    /**\n     * Character budget for the conversation a session sends to the model (default 1 MiB). Past it,\n     * whole earlier turns are dropped, oldest first; the current turn is always sent in full.\n     */\n    readonly maxHistoryChars?: number;\n    readonly now?: () => number;\n}"
   },
   {
+    "name": "NifraBloodBunPlugin",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface NifraBloodBunPlugin {\n    readonly name: string;\n    setup(build: {\n        onResolve(options: {\n            readonly filter: RegExp;\n        }, callback: (args: {\n            readonly path: string;\n        }) => {\n            readonly path: string;\n            readonly namespace?: string;\n        } | undefined): void;\n        onLoad(options: {\n            readonly filter: RegExp;\n            readonly namespace?: string;\n        }, callback: (args: {\n            readonly path: string;\n        }) => {\n            readonly contents: string;\n            readonly loader: \"ts\";\n        }): void;\n    }): void;\n}",
+    "doc": "/** Minimal BunPlugin-compatible shape so this module typechecks without global Bun types. */"
+  },
+  {
+    "name": "NifraBloodVitePlugin",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface NifraBloodVitePlugin {\n    readonly name: string;\n    resolveId(id: string): string | undefined;\n    load(id: string): string | undefined;\n    handleHotUpdate(ctx: {\n        readonly file: string;\n    }): readonly unknown[] | undefined;\n}",
+    "doc": "/** Minimal Vite plugin shape compatible with `@nifrajs/web`'s Vite dev/build pipeline. */"
+  },
+  {
     "name": "NifraBunPlugin",
     "kind": "interface",
     "package": "@nifrajs/web-rust",
@@ -11746,6 +12256,12 @@
     "doc": "/**\n * A nifra **plugin**: a function that augments an app - calling `use`/`derive`/`decorate` and/or\n * registering routes - and returns it. Because `derive`/`decorate` are type-threaded, an **inline**\n * `app.use((a) => a.derive(...).decorate(...))` carries the added context to handlers defined after\n * it (the `use` overload is generic over the concrete `this`). Wrap with `definePlugin` to\n * attach a name for idempotent dedupe (applying the same named plugin twice - e.g. transitively - is\n * a no-op).\n */"
   },
   {
+    "name": "NifraPresetOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface NifraPresetOptions {\n    /** Nifra app instance used for route reflection when `requireRouteProofs` is enabled. */\n    readonly source?: unknown;\n    /** Relative path to the L3 `nifra.manifest.json`. Default: `\"nifra.manifest.json\"`. */\n    readonly manifestPath?: string;\n}"
+  },
+  {
     "name": "NifraSchema",
     "kind": "type",
     "package": "@nifrajs/schema",
@@ -11765,6 +12281,13 @@
     "package": "@nifrajs/web-rust",
     "signature": "export interface NifraVitePlugin {\n    readonly name: string;\n    resolveId(id: string): string | undefined;\n    load(id: string): string | undefined;\n    handleHotUpdate(ctx: {\n        readonly file: string;\n    }): readonly unknown[] | undefined;\n}",
     "doc": "/** Minimal Vite plugin shape compatible with `@nifrajs/web`'s Vite dev/build pipeline. */"
+  },
+  {
+    "name": "NifraWasmInstance",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface NifraWasmInstance {\n    readonly bridge: DomBridge;\n    readonly instance: WebAssembly.Instance;\n    /** Disposes the DOM bridge and removes its delegated root event listeners. */\n    dispose(): void;\n}",
+    "doc": "/** Streaming WASM exports expected by `loadWasmBridge`. */"
   },
   {
     "name": "NifraWasmInstance",
@@ -12099,8 +12622,20 @@
   {
     "name": "OP_BIND_EVENT",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_BIND_EVENT = 22;"
+  },
+  {
+    "name": "OP_BIND_EVENT",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_BIND_EVENT = 22;"
+  },
+  {
+    "name": "OP_CLEAR_CHILDREN",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_CLEAR_CHILDREN = 21;"
   },
   {
     "name": "OP_CLEAR_CHILDREN",
@@ -12111,8 +12646,20 @@
   {
     "name": "OP_CLONE_1",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_CLONE_1 = 2;"
+  },
+  {
+    "name": "OP_CLONE_1",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_CLONE_1 = 2;"
+  },
+  {
+    "name": "OP_CLONE_N",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_CLONE_N = 3;"
   },
   {
     "name": "OP_CLONE_N",
@@ -12123,8 +12670,20 @@
   {
     "name": "OP_FOCUS",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_FOCUS = 23;"
+  },
+  {
+    "name": "OP_FOCUS",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_FOCUS = 23;"
+  },
+  {
+    "name": "OP_HYDRATE",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_HYDRATE = 4;"
   },
   {
     "name": "OP_HYDRATE",
@@ -12135,8 +12694,21 @@
   {
     "name": "OP_INSERT_BEFORE",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_INSERT_BEFORE = 19;"
+  },
+  {
+    "name": "OP_INSERT_BEFORE",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_INSERT_BEFORE = 19;"
+  },
+  {
+    "name": "OP_MASK",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_MASK = 31;",
+    "doc": "/**\n * Binary opcode, template path bytecode, and delegated event constants.\n *\n * Kept in lockstep with `native/nifra-engine/crates/nifra-ui-dom/src/opcodes.rs`.\n */"
   },
   {
     "name": "OP_MASK",
@@ -12148,8 +12720,20 @@
   {
     "name": "OP_NOOP",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_NOOP = 0;"
+  },
+  {
+    "name": "OP_NOOP",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_NOOP = 0;"
+  },
+  {
+    "name": "OP_REG_TPL",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_REG_TPL = 1;"
   },
   {
     "name": "OP_REG_TPL",
@@ -12160,8 +12744,20 @@
   {
     "name": "OP_REMOVE",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_REMOVE = 20;"
+  },
+  {
+    "name": "OP_REMOVE",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_REMOVE = 20;"
+  },
+  {
+    "name": "OP_REMOVE_ATTR",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_REMOVE_ATTR = 12;"
   },
   {
     "name": "OP_REMOVE_ATTR",
@@ -12172,8 +12768,20 @@
   {
     "name": "OP_SET_ATTR_D",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_ATTR_D = 10;"
+  },
+  {
+    "name": "OP_SET_ATTR_D",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_SET_ATTR_D = 10;"
+  },
+  {
+    "name": "OP_SET_ATTR_S",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_ATTR_S = 11;"
   },
   {
     "name": "OP_SET_ATTR_S",
@@ -12184,8 +12792,20 @@
   {
     "name": "OP_SET_BOOL_PROP",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_BOOL_PROP = 13;"
+  },
+  {
+    "name": "OP_SET_BOOL_PROP",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_SET_BOOL_PROP = 13;"
+  },
+  {
+    "name": "OP_SET_CLASS_D",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_CLASS_D = 15;"
   },
   {
     "name": "OP_SET_CLASS_D",
@@ -12196,8 +12816,20 @@
   {
     "name": "OP_SET_CLASS_S",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_CLASS_S = 16;"
+  },
+  {
+    "name": "OP_SET_CLASS_S",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_SET_CLASS_S = 16;"
+  },
+  {
+    "name": "OP_SET_STYLE_D",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_STYLE_D = 18;"
   },
   {
     "name": "OP_SET_STYLE_D",
@@ -12208,8 +12840,20 @@
   {
     "name": "OP_SET_TEXT_D",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_TEXT_D = 5;"
+  },
+  {
+    "name": "OP_SET_TEXT_D",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_SET_TEXT_D = 5;"
+  },
+  {
+    "name": "OP_SET_TEXT_F64",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_TEXT_F64 = 9;"
   },
   {
     "name": "OP_SET_TEXT_F64",
@@ -12220,8 +12864,20 @@
   {
     "name": "OP_SET_TEXT_I32",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_TEXT_I32 = 7;"
+  },
+  {
+    "name": "OP_SET_TEXT_I32",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_SET_TEXT_I32 = 7;"
+  },
+  {
+    "name": "OP_SET_TEXT_S",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_TEXT_S = 6;"
   },
   {
     "name": "OP_SET_TEXT_S",
@@ -12232,8 +12888,20 @@
   {
     "name": "OP_SET_TEXT_U32",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_TEXT_U32 = 8;"
+  },
+  {
+    "name": "OP_SET_TEXT_U32",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_SET_TEXT_U32 = 8;"
+  },
+  {
+    "name": "OP_SET_VALUE_D",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SET_VALUE_D = 14;"
   },
   {
     "name": "OP_SET_VALUE_D",
@@ -12244,14 +12912,38 @@
   {
     "name": "OP_SHIFT",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_SHIFT = 5;"
+  },
+  {
+    "name": "OP_SHIFT",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_SHIFT = 5;"
   },
   {
     "name": "OP_TOGGLE_CLASS",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const OP_TOGGLE_CLASS = 17;"
+  },
+  {
+    "name": "OP_TOGGLE_CLASS",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const OP_TOGGLE_CLASS = 17;"
+  },
+  {
+    "name": "ObligationKind",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type ObligationKind = \"smt-authz\" | \"smt-contract\" | \"saga-interleaving\" | \"state-machine-safety\" | \"state-machine-liveness\" | \"predictive-ui\" | \"tla-model\" | \"smt-equivalence\" | \"sql-tenant-scope\";"
+  },
+  {
+    "name": "ObligationKind",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type ObligationKind = \"smt-authz\" | \"smt-contract\" | \"saga-interleaving\" | \"state-machine-safety\" | \"state-machine-liveness\" | \"predictive-ui\" | \"tla-model\" | \"smt-equivalence\" | \"sql-tenant-scope\";"
   },
   {
     "name": "ObservationAdapter",
@@ -12649,8 +13341,20 @@
   {
     "name": "PATH_FIRST_CHILD",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const PATH_FIRST_CHILD = 0;"
+  },
+  {
+    "name": "PATH_FIRST_CHILD",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const PATH_FIRST_CHILD = 0;"
+  },
+  {
+    "name": "PATH_NEXT_SIBLING",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const PATH_NEXT_SIBLING = 1;"
   },
   {
     "name": "PATH_NEXT_SIBLING",
@@ -12661,8 +13365,20 @@
   {
     "name": "PATH_PARENT",
     "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const PATH_PARENT = 2;"
+  },
+  {
+    "name": "PATH_PARENT",
+    "kind": "const",
     "package": "@nifrajs/web-rust",
     "signature": "export declare const PATH_PARENT = 2;"
+  },
+  {
+    "name": "PATH_SAVE_SLOT",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const PATH_SAVE_SLOT = 3;"
   },
   {
     "name": "PATH_SAVE_SLOT",
@@ -13077,6 +13793,18 @@
     "doc": "/** Thrown when the host refuses admission and the caller wants an exception rather than a result. */"
   },
   {
+    "name": "PolicyProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface PolicyProofDefinition {\n    readonly kind: \"policy-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */\n    readonly guard: (...args: any[]) => boolean;\n    /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */\n    readonly invariants: Readonly<Record<string, (...args: any[]) => boolean>>;\n    /** Optional role/privilege monotonicity rules verified symbolically via Z3. */\n    readonly monotonicity?: readonly PolicyMonotonicityRule[];\n}"
+  },
+  {
+    "name": "PolicyProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface PolicyProofDefinition {\n    readonly kind: \"policy-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly route?: {\n        readonly method: string;\n        readonly path: string;\n    };\n    readonly domain: Readonly<Record<string, DomainType>>;\n    /** Pure boolean guard taking `(domain)` or positional args matching `Object.keys(domain)`. */\n    readonly guard: (...args: any[]) => boolean;\n    /** Named invariants taking `(domain, allowed)` (or `(...domainArgs, allowed)`). */\n    readonly invariants: Readonly<Record<string, (...args: any[]) => boolean>>;\n    /** Optional role/privilege monotonicity rules verified symbolically via Z3. */\n    readonly monotonicity?: readonly PolicyMonotonicityRule[];\n}"
+  },
+  {
     "name": "PortableContext",
     "kind": "interface",
     "package": "@nifrajs/middleware",
@@ -13320,6 +14048,30 @@
     "kind": "interface",
     "package": "@nifrajs/webmcp",
     "signature": "export interface PredictionStoreSnapshot<State> extends AgentSurfaceSnapshot<State> {\n    readonly authoritativeVersion: string;\n    readonly activePredictionIds: readonly string[];\n}"
+  },
+  {
+    "name": "PredictiveCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface PredictiveCheckOptions {\n    /** Maximum explored schedule states before failing closed. Default: 50_000. */\n    readonly maxStates?: number;\n}"
+  },
+  {
+    "name": "PredictiveCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface PredictiveCheckOptions {\n    /** Maximum explored schedule states before failing closed. Default: 50_000. */\n    readonly maxStates?: number;\n}"
+  },
+  {
+    "name": "PredictiveProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface PredictiveProofDefinition<State = any, Input = any, Output = any> {\n    readonly kind: \"predictive-ui\";\n    readonly id: string;\n    readonly module?: string;\n    readonly initialState: State;\n    /** Finite representative set of user/agent action inputs to interleave. */\n    readonly actions: readonly Input[];\n    /** Pure optimistic prediction over current UI state. */\n    readonly predict: (state: State, input: Input) => State;\n    /** Authoritative server transition returning the next server state and wire output. */\n    readonly applyServer: (serverState: State, input: Input) => {\n        readonly state: State;\n        readonly output: Output;\n    };\n    /** Pure reconciliation function merging an authoritative server response into the client base state. */\n    readonly reconcile: (context: {\n        readonly previous: State;\n        readonly input: Input;\n        readonly output: Output;\n    }) => State;\n    /** UI safety invariants that must hold in every optimistic, rolled-back, and settled state. */\n    readonly invariants?: Readonly<Record<string, (state: State) => boolean>>;\n    /** Maximum concurrent in-flight optimistic predictions. Default: 2. */\n    readonly maxInFlight?: number;\n    /** Maximum total actions dispatched per trace. Default: 3. */\n    readonly maxDispatches?: number;\n}"
+  },
+  {
+    "name": "PredictiveProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface PredictiveProofDefinition<State = any, Input = any, Output = any> {\n    readonly kind: \"predictive-ui\";\n    readonly id: string;\n    readonly module?: string;\n    readonly initialState: State;\n    /** Finite representative set of user/agent action inputs to interleave. */\n    readonly actions: readonly Input[];\n    /** Pure optimistic prediction over current UI state. */\n    readonly predict: (state: State, input: Input) => State;\n    /** Authoritative server transition returning the next server state and wire output. */\n    readonly applyServer: (serverState: State, input: Input) => {\n        readonly state: State;\n        readonly output: Output;\n    };\n    /** Pure reconciliation function merging an authoritative server response into the client base state. */\n    readonly reconcile: (context: {\n        readonly previous: State;\n        readonly input: Input;\n        readonly output: Output;\n    }) => State;\n    /** UI safety invariants that must hold in every optimistic, rolled-back, and settled state. */\n    readonly invariants?: Readonly<Record<string, (state: State) => boolean>>;\n    /** Maximum concurrent in-flight optimistic predictions. Default: 2. */\n    readonly maxInFlight?: number;\n    /** Maximum total actions dispatched per trace. Default: 3. */\n    readonly maxDispatches?: number;\n}"
   },
   {
     "name": "PrefetchMode",
@@ -13632,6 +14384,80 @@
     "doc": "/** The structured-output format handed to the provider (OpenAI `json_schema` shape; trivially\n * adaptable to Anthropic tool-input or Gemini `responseSchema`). */"
   },
   {
+    "name": "ProofCacheKeyInput",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ProofCacheKeyInput {\n    readonly obligationId: string;\n    readonly kind: ObligationKind;\n    readonly specHash: string;\n    readonly moduleSha256: string;\n    readonly solverEngine: string;\n    readonly solverVersion: string;\n    readonly solverOptions: Readonly<Record<string, string | number | boolean>>;\n}"
+  },
+  {
+    "name": "ProofCacheKeyInput",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ProofCacheKeyInput {\n    readonly obligationId: string;\n    readonly kind: ObligationKind;\n    readonly specHash: string;\n    readonly moduleSha256: string;\n    readonly solverEngine: string;\n    readonly solverVersion: string;\n    readonly solverOptions: Readonly<Record<string, string | number | boolean>>;\n}"
+  },
+  {
+    "name": "ProofCertificate",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ProofCertificate extends ProofCertificateBody {\n    /** SHA-256 hex of the canonical certificate body. */\n    readonly contentHash: string;\n}"
+  },
+  {
+    "name": "ProofCertificate",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ProofCertificate extends ProofCertificateBody {\n    /** SHA-256 hex of the canonical certificate body. */\n    readonly contentHash: string;\n}"
+  },
+  {
+    "name": "ProofCertificateBody",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ProofCertificateBody {\n    readonly proofCertificateVersion: 1;\n    readonly manifestContentHash: string;\n    readonly subsetVersion: \"nvir-1\";\n    readonly solvers: ProofCertificateSolvers;\n    readonly verifiedModules: readonly VerifiedModuleDigest[];\n    readonly obligations: readonly CertificateObligation[];\n    readonly assumedBoundaries: readonly AssumedBoundaryRecord[];\n}"
+  },
+  {
+    "name": "ProofCertificateBody",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ProofCertificateBody {\n    readonly proofCertificateVersion: 1;\n    readonly manifestContentHash: string;\n    readonly subsetVersion: \"nvir-1\";\n    readonly solvers: ProofCertificateSolvers;\n    readonly verifiedModules: readonly VerifiedModuleDigest[];\n    readonly obligations: readonly CertificateObligation[];\n    readonly assumedBoundaries: readonly AssumedBoundaryRecord[];\n}"
+  },
+  {
+    "name": "ProofCertificateSignature",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ProofCertificateSignature {\n    readonly nifraProofSignature: 1;\n    readonly algorithm: \"Ed25519\";\n    readonly keyId: string;\n    readonly contentHash: string;\n    readonly signature: string;\n}"
+  },
+  {
+    "name": "ProofCertificateSignature",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ProofCertificateSignature {\n    readonly nifraProofSignature: 1;\n    readonly algorithm: \"Ed25519\";\n    readonly keyId: string;\n    readonly contentHash: string;\n    readonly signature: string;\n}"
+  },
+  {
+    "name": "ProofCertificateSigner",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ProofCertificateSigner {\n    readonly keyId: string;\n    sign(payload: Uint8Array): Promise<Uint8Array | ArrayBuffer> | Uint8Array | ArrayBuffer;\n}",
+    "doc": "/** Framework-agnostic Ed25519 signer interface (structurally compatible with Web Crypto and NifraManifestSigner). */"
+  },
+  {
+    "name": "ProofCertificateSigner",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ProofCertificateSigner {\n    readonly keyId: string;\n    sign(payload: Uint8Array): Promise<Uint8Array | ArrayBuffer> | Uint8Array | ArrayBuffer;\n}",
+    "doc": "/** Framework-agnostic Ed25519 signer interface (structurally compatible with Web Crypto and NifraManifestSigner). */"
+  },
+  {
+    "name": "ProofCertificateSolvers",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ProofCertificateSolvers {\n    readonly smt?: {\n        readonly engine: string;\n        readonly version: string;\n        readonly seed: number;\n        readonly rlimit: number;\n    };\n    readonly modelChecker?: {\n        readonly engine: string;\n        readonly version: string;\n        readonly maxStates: number;\n    };\n}"
+  },
+  {
+    "name": "ProofCertificateSolvers",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ProofCertificateSolvers {\n    readonly smt?: {\n        readonly engine: string;\n        readonly version: string;\n        readonly seed: number;\n        readonly rlimit: number;\n    };\n    readonly modelChecker?: {\n        readonly engine: string;\n        readonly version: string;\n        readonly maxStates: number;\n    };\n}"
+  },
+  {
     "name": "ProofEvidence",
     "kind": "interface",
     "package": "@nifrajs/cli",
@@ -13650,6 +14476,18 @@
     "signature": "export interface ProofPlan {\n    readonly steps: readonly ProofStep[];\n    readonly targetLevel: number;\n}"
   },
   {
+    "name": "ProofRunReport",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface ProofRunReport {\n    readonly ok: boolean;\n    readonly obligations: readonly DischargedObligation[];\n    readonly diagnostics: readonly VerifyDiagnostic[];\n    readonly solverVersion?: string;\n}"
+  },
+  {
+    "name": "ProofRunReport",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface ProofRunReport {\n    readonly ok: boolean;\n    readonly obligations: readonly DischargedObligation[];\n    readonly diagnostics: readonly VerifyDiagnostic[];\n    readonly solverVersion?: string;\n}"
+  },
+  {
     "name": "ProofStatus",
     "kind": "type",
     "package": "@nifrajs/cli",
@@ -13660,6 +14498,18 @@
     "kind": "interface",
     "package": "@nifrajs/cli",
     "signature": "export interface ProofStep {\n    readonly id: string;\n    readonly kind: ProofKind;\n    readonly level: number;\n    readonly cost: number;\n    readonly command: string;\n    /** Impact hints. Every ladder gate verifies the project as a whole. */\n    readonly nodeIds: readonly string[];\n    readonly fix?: string;\n}"
+  },
+  {
+    "name": "PropsValidationOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface PropsValidationOptions {\n    /** Max UTF-8 byte length of the serialized JSON payload (default 256 KiB). */\n    readonly maxBytes?: number | undefined;\n    /** Max total object keys across the payload tree (default 512, mitigates Hash DoS). */\n    readonly maxKeys?: number | undefined;\n    /** Max nesting depth (default 32). */\n    readonly maxDepth?: number | undefined;\n}"
+  },
+  {
+    "name": "PropsValidationResult",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface PropsValidationResult {\n    readonly ok: boolean;\n    readonly value?: unknown;\n    readonly byteLength?: number;\n    readonly reason?: string;\n}"
   },
   {
     "name": "ProtoPoisoning",
@@ -13715,6 +14565,13 @@
     "package": "@nifrajs/proxy",
     "signature": "export interface ProxyUpstreamResponse {\n    readonly status: number;\n    /** Empty string is fine - HTTP/2 has no reason phrase, and nothing downstream depends on it. */\n    readonly statusText: string;\n    readonly headers: Headers;\n    readonly body: ReadableStream<Uint8Array> | null;\n    /**\n     * Whether `body` is still exactly the bytes the upstream sent, `Content-Encoding` intact. `fetch`\n     * transparently decodes a compressed response, so its body is identity and the stored\n     * `content-encoding`/`content-length` no longer describe it - both are dropped on relay (the\n     * default when this is omitted). A transport that does NOT decode (undici's `request` does not)\n     * MUST set this `true` so the encoding and length are relayed instead, letting the client decode\n     * the bytes it actually receives. Getting this wrong ships a gzip body labelled identity.\n     */\n    readonly bodyEncoded?: boolean;\n}",
     "doc": "/** What a {@link ProxyTransport} returns. Header hygiene on the way back is the proxy's job. */"
+  },
+  {
+    "name": "PureSliceResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface PureSliceResult {\n    readonly ok: boolean;\n    readonly reason?: \"no-function\" | \"no-body\" | \"no-pure-core\" | \"interleaved-io\" | \"unsupported-parameter\";\n    /** Parameter names hoisted from pre-I/O bindings + original handler params. */\n    readonly params?: readonly string[];\n    /** Synthetic pure arrow function source string suitable for `compileFunctionToSmt`. */\n    readonly pureFunctionSource?: string;\n    readonly pureStatementCount?: number;\n}",
+    "doc": "/**\n * Track 3A: Pure-core AST slicer for brownfield route handlers (`slicePureDecisionCore`).\n *\n * Partitions a handler's top-level statements into three ordered phases:\n *   1. Pre-I/O bindings (e.g. `const order = await db.find(...)`)\n *   2. Pure decision region (no `await`, no calls to external I/O, only local pure logic)\n *   3. Post-I/O effects (e.g. `await db.update(...)`, `return ...`)\n *\n * Hoists the pure decision region into a synthetic arrow function string parameterized by the\n * pre-I/O bindings so Z3 SMT can prove authorization/pricing logic inside real handlers without\n * ever executing the handler or its I/O. Stops cleanly with `reason: \"interleaved-io\" | \"unsupported-parameter\"` if I/O\n * is interleaved inside the decision logic.\n */"
   },
   {
     "name": "PurgeAttempt",
@@ -15679,6 +16536,12 @@
   {
     "name": "RouteContractInput",
     "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface RouteContractInput {\n    readonly routeId: string;\n    readonly loader?: SchemaInput;\n    readonly action?: SchemaInput;\n    readonly params?: SchemaInput;\n    readonly search?: SchemaInput;\n}"
+  },
+  {
+    "name": "RouteContractInput",
+    "kind": "interface",
     "package": "@nifrajs/web-rust",
     "signature": "export interface RouteContractInput {\n    readonly routeId: string;\n    readonly loader?: SchemaInput;\n    readonly action?: SchemaInput;\n    readonly params?: SchemaInput;\n    readonly search?: SchemaInput;\n}"
   },
@@ -15695,6 +16558,18 @@
     "package": "nifra",
     "signature": "export interface RouteDescriptor {\n    readonly method: RouteMethod;\n    readonly path: string;\n    readonly schema: RouteSchema | undefined;\n    /** Runtime response-contract mode captured when this route was registered. */\n    readonly responseContract?: \"warn\" | \"enforce\";\n    /** Effective enforcement evidence, populated only during reflection/introspection. */\n    readonly assurance?: readonly AssuranceEvidence[];\n    /** Normalized declared effect tokens, populated only when the route declares any. */\n    readonly capabilities?: readonly string[];\n    /** Set when the route is a declared dynamic route family (`schema.family`). */\n    readonly family?: boolean;\n    readonly tool?: {\n        readonly name: string;\n        readonly description: string;\n        readonly annotations?: ToolAnnotations;\n    };\n}",
     "doc": "/**\n * A registered route's public descriptor - method, path, and input schemas. The\n * router trie discards the original patterns, so this flat list is what lets tools\n * (e.g. `toOpenAPI`) enumerate routes after registration.\n */"
+  },
+  {
+    "name": "RouteDiscoverer",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type RouteDiscoverer = (cwd: string) => Promise<readonly DiscoveredRoute[]> | readonly DiscoveredRoute[];"
+  },
+  {
+    "name": "RouteDiscoverer",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type RouteDiscoverer = (cwd: string) => Promise<readonly DiscoveredRoute[]> | readonly DiscoveredRoute[];"
   },
   {
     "name": "RouteEntry",
@@ -15931,6 +16806,18 @@
     "package": "@nifrajs/web",
     "signature": "export type RouteSearchOf<K extends RouteTablePattern> = RouteTable[K] extends {\n    readonly search: infer Search;\n} ? Search : never;",
     "doc": "/** The search of route `K`, as its `searchSchema` outputs it. */"
+  },
+  {
+    "name": "RouteSelector",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface RouteSelector {\n    /** HTTP methods to match (case-insensitive, e.g. `[\"POST\", \"DELETE\"]`). */\n    readonly methods?: readonly string[];\n    /** Exact route paths to match (e.g. `[\"/api/orders\"]`). */\n    readonly paths?: readonly string[];\n    /** Path prefix to match (e.g. `\"/api/admin\"`). */\n    readonly prefix?: string;\n    /** Custom predicate for framework-specific route matching. */\n    readonly match?: (route: DiscoveredRoute) => boolean;\n}"
+  },
+  {
+    "name": "RouteSelector",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface RouteSelector {\n    /** HTTP methods to match (case-insensitive, e.g. `[\"POST\", \"DELETE\"]`). */\n    readonly methods?: readonly string[];\n    /** Exact route paths to match (e.g. `[\"/api/orders\"]`). */\n    readonly paths?: readonly string[];\n    /** Path prefix to match (e.g. `\"/api/admin\"`). */\n    readonly prefix?: string;\n    /** Custom predicate for framework-specific route matching. */\n    readonly match?: (route: DiscoveredRoute) => boolean;\n}"
   },
   {
     "name": "RouteSlot",
@@ -16873,6 +17760,13 @@
   {
     "name": "SafeHtml",
     "kind": "class",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare class SafeHtml {\n    readonly html: string;\n    constructor(html: string);\n}",
+    "doc": "/** Trusted pre-escaped HTML fragment produced by Rust SSR or `html` tagged templates. */"
+  },
+  {
+    "name": "SafeHtml",
+    "kind": "class",
     "package": "@nifrajs/web-rust",
     "signature": "export declare class SafeHtml {\n    readonly html: string;\n    constructor(html: string);\n}",
     "doc": "/** Trusted pre-escaped HTML fragment produced by Rust SSR or `html` tagged templates. */"
@@ -16890,6 +17784,18 @@
     "package": "@nifrajs/core",
     "signature": "export declare class SagaAmbiguousStepError extends Error {\n    readonly sagaId: string;\n    readonly step: string;\n    readonly effectId: string;\n    constructor(sagaId: string, step: string, effectId: string);\n}",
     "doc": "/** A step requires a provider decision before recovery can proceed. */"
+  },
+  {
+    "name": "SagaCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SagaCheckOptions {\n    /** Maximum distinct saga states explored before failing closed. Default: 50_000. */\n    readonly maxStates?: number;\n    /** Maximum crash-and-retry duplicate deliveries explored per saga trace. Default: 1. */\n    readonly maxRetries?: number;\n}"
+  },
+  {
+    "name": "SagaCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface SagaCheckOptions {\n    /** Maximum distinct saga states explored before failing closed. Default: 50_000. */\n    readonly maxStates?: number;\n    /** Maximum crash-and-retry duplicate deliveries explored per saga trace. Default: 1. */\n    readonly maxRetries?: number;\n}"
   },
   {
     "name": "SagaCompensationContext",
@@ -16925,6 +17831,18 @@
     "package": "@nifrajs/core",
     "signature": "export interface SagaEngineOptions {\n    readonly store: SagaStore;\n    readonly now?: () => number;\n    readonly observer?: EffectLifecycleObserver;\n    /** Tests/local development only. Production sagas require a durable store. */\n    readonly allowMemoryStore?: boolean;\n    /**\n     * How long one `resume` or `compensate` call owns a saga. A second call while the lease is live\n     * throws `SagaConcurrencyError` and changes nothing; every transition renews the lease, and a call\n     * that died is taken over once it lapses. Default 5 minutes: longer than any one step should run.\n     */\n    readonly leaseMs?: number;\n}",
     "doc": "/** Configure persistence, time and observation for a saga engine. */"
+  },
+  {
+    "name": "SagaProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SagaProofDefinition<TState = unknown> {\n    readonly kind: \"saga-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly initialState: TState;\n    readonly steps: readonly SagaStepSpec<TState>[];\n    /** Invariants that must hold on EVERY reachable state (running, retrying, compensating, terminal). */\n    readonly invariants?: Readonly<Record<string, (state: TState) => boolean>>;\n    /** Invariants that must hold once the saga settles (`committed` or `compensated`). */\n    readonly terminalInvariants?: Readonly<Record<string, (state: TState) => boolean>>;\n}"
+  },
+  {
+    "name": "SagaProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface SagaProofDefinition<TState = unknown> {\n    readonly kind: \"saga-proof\";\n    readonly id: string;\n    readonly module?: string;\n    readonly initialState: TState;\n    readonly steps: readonly SagaStepSpec<TState>[];\n    /** Invariants that must hold on EVERY reachable state (running, retrying, compensating, terminal). */\n    readonly invariants?: Readonly<Record<string, (state: TState) => boolean>>;\n    /** Invariants that must hold once the saga settles (`committed` or `compensated`). */\n    readonly terminalInvariants?: Readonly<Record<string, (state: TState) => boolean>>;\n}"
   },
   {
     "name": "SagaReconciliationFinding",
@@ -16981,6 +17899,18 @@
     "package": "@nifrajs/core",
     "signature": "export interface SagaStepRecord {\n    readonly name: string;\n    readonly effectId: string;\n    readonly compensationEffectId: string;\n    readonly state: SagaStepState;\n    readonly compensationArgs: unknown;\n    readonly result?: unknown;\n    readonly attempts: number;\n    readonly nextAttemptAt?: number;\n    readonly errorCode?: string;\n}",
     "doc": "/** Record progress and recovery information for a step. */"
+  },
+  {
+    "name": "SagaStepSpec",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SagaStepSpec<TState> {\n    readonly name: string;\n    /** Pure state transition modeling the step's effect. */\n    readonly execute: (state: TState) => TState;\n    /** Pure compensating transition run in reverse order on downstream failure. */\n    readonly compensate?: (state: TState) => TState;\n}"
+  },
+  {
+    "name": "SagaStepSpec",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface SagaStepSpec<TState> {\n    readonly name: string;\n    /** Pure state transition modeling the step's effect. */\n    readonly execute: (state: TState) => TState;\n    /** Pure compensating transition run in reverse order on downstream failure. */\n    readonly compensate?: (state: TState) => TState;\n}"
   },
   {
     "name": "SagaStepState",
@@ -17104,6 +18034,13 @@
     "kind": "interface",
     "package": "@nifrajs/cron",
     "signature": "export interface SchedulerOptions {\n    /** Called when a job handler throws/rejects. Default: `console.error`. A throwing onError is swallowed. */\n    readonly onError?: (error: unknown, jobName: string) => void;\n    /** Injectable clock (tests). Default `() => new Date()`. */\n    readonly now?: () => Date;\n}"
+  },
+  {
+    "name": "SchemaInput",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type SchemaInput = JsonSchemaNode | {\n    readonly jsonSchema: JsonSchemaNode;\n};",
+    "doc": "/** Accepts either a raw JSON Schema object or a `@nifrajs/schema` wrapper carrying `.jsonSchema`. */"
   },
   {
     "name": "SchemaInput",
@@ -18067,6 +19004,56 @@
     "doc": "/** The DOM half of keep-alive: takes hidden slots out of the document and puts them back. */"
   },
   {
+    "name": "SmtRunOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SmtRunOptions {\n    /** Path to the z3 executable. Auto-detected from PATH and common Homebrew/system locations. */\n    readonly z3Path?: string;\n    /** Deterministic Z3 instruction budget. Default: 500_000. */\n    readonly rlimit?: number;\n    /** Hard wall-clock timeout in milliseconds. Default: 5_000. */\n    readonly timeoutMs?: number;\n    /** Random seed for deterministic solving. Default: 1. */\n    readonly seed?: number;\n}"
+  },
+  {
+    "name": "SmtRunOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface SmtRunOptions {\n    /** Path to the z3 executable. Auto-detected from PATH and common Homebrew/system locations. */\n    readonly z3Path?: string;\n    /** Deterministic Z3 instruction budget. Default: 500_000. */\n    readonly rlimit?: number;\n    /** Hard wall-clock timeout in milliseconds. Default: 5_000. */\n    readonly timeoutMs?: number;\n    /** Random seed for deterministic solving. Default: 1. */\n    readonly seed?: number;\n}"
+  },
+  {
+    "name": "SmtRunResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SmtRunResult {\n    readonly status: SmtStatus;\n    readonly model?: Readonly<Record<string, string | number | boolean>>;\n    readonly rawOutput: string;\n    readonly error?: string;\n    readonly solverMs: number;\n    readonly solverVersion?: string;\n}"
+  },
+  {
+    "name": "SmtRunResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface SmtRunResult {\n    readonly status: SmtStatus;\n    readonly model?: Readonly<Record<string, string | number | boolean>>;\n    readonly rawOutput: string;\n    readonly error?: string;\n    readonly solverMs: number;\n    readonly solverVersion?: string;\n}"
+  },
+  {
+    "name": "SmtStatus",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type SmtStatus = \"unsat\" | \"sat\" | \"unknown\" | \"error\";",
+    "doc": "/**\n * Deterministic Z3 SMT-LIB2 runner.\n *\n * Executes SMT-LIB2 scripts via the `z3` binary (`z3 -smt2 -in`) with fixed seeds and an explicit\n * instruction budget (`rlimit`) + wall-clock timeout. Fails closed on `unknown`, timeout, or missing\n * solver binary.\n */"
+  },
+  {
+    "name": "SmtStatus",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type SmtStatus = \"unsat\" | \"sat\" | \"unknown\" | \"error\";",
+    "doc": "/**\n * Deterministic Z3 SMT-LIB2 runner.\n *\n * Executes SMT-LIB2 scripts via the `z3` binary (`z3 -smt2 -in`) with fixed seeds and an explicit\n * instruction budget (`rlimit`) + wall-clock timeout. Fails closed on `unknown`, timeout, or missing\n * solver binary.\n */"
+  },
+  {
+    "name": "SmtValue",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n    readonly real?: true;\n    /** The JavaScript type of the value; absent where a caller supplied the symbol. */\n    readonly sort?: SmtSort;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
+  },
+  {
+    "name": "SmtValue",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type SmtValue = {\n    readonly kind: \"expr\";\n    readonly smt: string;\n    readonly real?: true;\n    /** The JavaScript type of the value; absent where a caller supplied the symbol. */\n    readonly sort?: SmtSort;\n} | {\n    readonly kind: \"record\";\n    readonly fields: Readonly<Record<string, SmtValue>>;\n};"
+  },
+  {
     "name": "SourceFile",
     "kind": "interface",
     "package": "@nifrajs/cli",
@@ -18112,6 +19099,18 @@
     "package": "@nifrajs/i18n",
     "signature": "export interface SplitTable {\n    readonly id: string;\n    readonly values: Readonly<Record<string, CopyValue>>;\n    readonly locales: Locales;\n}",
     "doc": "/** A table a client build split, with the registry its definition reads. */"
+  },
+  {
+    "name": "SqlTenantScopeOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SqlTenantScopeOptions {\n    /** Optional relative paths or `\"file:table\"` tokens explicitly exempted (e.g. admin jobs). */\n    readonly allowCrossTenantQueries?: readonly string[];\n}"
+  },
+  {
+    "name": "SqlTenantScopeResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SqlTenantScopeResult {\n    readonly ok: boolean;\n    readonly obligations: readonly DischargedObligation[];\n    readonly diagnostics: readonly VerifyDiagnostic[];\n    readonly scopedTables: readonly string[];\n    readonly queriesChecked: number;\n}"
   },
   {
     "name": "SqliteDatabaseLike",
@@ -18284,6 +19283,20 @@
     "doc": "/** Standard Schema v1 validator contract (standardschema.dev, MIT). */"
   },
   {
+    "name": "StandardSchemaValidatorLike",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface StandardSchemaValidatorLike<T = unknown> {\n    readonly \"~standard\": {\n        readonly version: 1;\n        readonly validate: (value: unknown) => {\n            readonly value?: T;\n            readonly issues?: readonly {\n                readonly message: string;\n            }[];\n        } | Promise<{\n            readonly value?: T;\n            readonly issues?: readonly {\n                readonly message: string;\n            }[];\n        }>;\n    };\n}",
+    "doc": "/**\n * Track 2A: Runtime boundary enforcement wrapper (`guardBoundary`).\n *\n * Enforces the output assumptions of an `AssumedBoundaryRecord` at runtime using a declarative\n * Standard Schema validator or predicate—so if an external API, DB, or third-party SDK violates\n * an axiom relied upon by a formal proof, production fails loudly instead of silently breaking\n * the proved invariant.\n */"
+  },
+  {
+    "name": "StandardSchemaValidatorLike",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface StandardSchemaValidatorLike<T = unknown> {\n    readonly \"~standard\": {\n        readonly version: 1;\n        readonly validate: (value: unknown) => {\n            readonly value?: T;\n            readonly issues?: readonly {\n                readonly message: string;\n            }[];\n        } | Promise<{\n            readonly value?: T;\n            readonly issues?: readonly {\n                readonly message: string;\n            }[];\n        }>;\n    };\n}",
+    "doc": "/**\n * Track 2A: Runtime boundary enforcement wrapper (`guardBoundary`).\n *\n * Enforces the output assumptions of an `AssumedBoundaryRecord` at runtime using a declarative\n * Standard Schema validator or predicate—so if an external API, DB, or third-party SDK violates\n * an axiom relied upon by a formal proof, production fails loudly instead of silently breaking\n * the proved invariant.\n */"
+  },
+  {
     "name": "StandardSuccess",
     "kind": "interface",
     "package": "@nifrajs/core",
@@ -18330,6 +19343,42 @@
     "kind": "interface",
     "package": "@nifrajs/otel",
     "signature": "export interface StartObservation {\n    readonly name: string;\n    /** OTel span kind. Omitted, the span exports as `server`. */\n    readonly kind?: SpanKind;\n    /** Explicit parent. `null` forces a root span; `undefined` falls back to `traceparent`. */\n    readonly parent?: ObservationParent | null;\n    /** Inbound W3C header used when `parent` is undefined. */\n    readonly traceparent?: string | null;\n    readonly attributes?: Readonly<Record<string, AttributeValue>>;\n    /** Non-parent causal relationships, for example an outbox event that resumed this workflow. */\n    readonly links?: readonly ObservationLink[];\n    /** Epoch ms the work began, for work recorded after it settled. Default: now. */\n    readonly startTime?: number;\n}"
+  },
+  {
+    "name": "StateMachineCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface StateMachineCheckOptions {\n    /** Maximum distinct reachable states to explore before failing closed. Default: 50_000. */\n    readonly maxStates?: number;\n}"
+  },
+  {
+    "name": "StateMachineCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface StateMachineCheckOptions {\n    /** Maximum distinct reachable states to explore before failing closed. Default: 50_000. */\n    readonly maxStates?: number;\n}"
+  },
+  {
+    "name": "StateMachineDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface StateMachineDefinition<State = any, Event extends string = string> {\n    readonly kind: \"state-machine\";\n    readonly id: string;\n    readonly module?: string;\n    readonly initial: State;\n    readonly events: readonly Event[];\n    readonly transition: (state: State, event: Event) => State;\n    /** Safety invariants that must hold in every reachable state. */\n    readonly invariants: Readonly<Record<string, (state: State) => boolean>>;\n    /** Liveness rules: every reachable `from` state must have a finite path to a `canReach` state. */\n    readonly liveness?: readonly StateMachineLivenessRule<State>[];\n    /** Optional identity-cache isolation proof across identity transitions. */\n    readonly identityIsolation?: IdentityIsolationRule<State>;\n}"
+  },
+  {
+    "name": "StateMachineDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface StateMachineDefinition<State = any, Event extends string = string> {\n    readonly kind: \"state-machine\";\n    readonly id: string;\n    readonly module?: string;\n    readonly initial: State;\n    readonly events: readonly Event[];\n    readonly transition: (state: State, event: Event) => State;\n    /** Safety invariants that must hold in every reachable state. */\n    readonly invariants: Readonly<Record<string, (state: State) => boolean>>;\n    /** Liveness rules: every reachable `from` state must have a finite path to a `canReach` state. */\n    readonly liveness?: readonly StateMachineLivenessRule<State>[];\n    /** Optional identity-cache isolation proof across identity transitions. */\n    readonly identityIsolation?: IdentityIsolationRule<State>;\n}"
+  },
+  {
+    "name": "StateMachineLivenessRule",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface StateMachineLivenessRule<State> {\n    readonly name: string;\n    /** States that must be able to eventually reach a `canReach` state. */\n    readonly from: (state: State) => boolean;\n    /** Target terminal/settled states reachable from every `from` state. */\n    readonly canReach: (state: State) => boolean;\n}"
+  },
+  {
+    "name": "StateMachineLivenessRule",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface StateMachineLivenessRule<State> {\n    readonly name: string;\n    /** States that must be able to eventually reach a `canReach` state. */\n    readonly from: (state: State) => boolean;\n    /** Target terminal/settled states reachable from every `from` state. */\n    readonly canReach: (state: State) => boolean;\n}"
   },
   {
     "name": "StaticBoundary",
@@ -18856,6 +19905,30 @@
     "signature": "export interface Subscription {\n    /** Stop the subscription: aborts the live stream and cancels any pending reconnect. */\n    close(): void;\n    /** `using sub = client.x.subscribe(...)`: the same as `close()`. A runtime without `Symbol.dispose` needs a polyfill first. */\n    [Symbol.dispose](): void;\n}"
   },
   {
+    "name": "SubsetCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SubsetCheckOptions {\n    /** Require the verified-module directive as the first statement. Default: false. */\n    readonly requireDirective?: boolean;\n    /** Directive string required when `requireDirective` is true. Default: `\"use nifra-verified\"`. */\n    readonly directive?: string;\n    /** Names of declared `defineBoundaryAxiom` bindings allowed as external calls. */\n    readonly allowedBoundaries?: ReadonlySet<string>;\n    /** Additional framework-specific server-only package names forbidden in verified frontend modules. */\n    readonly extraServerOnlyPackages?: Iterable<string>;\n    /** Explicitly classify module boundary; defaults to `\"frontend\"` for `frontend/`, `routes/`, or `client/` paths. */\n    readonly target?: \"backend\" | \"frontend\";\n}"
+  },
+  {
+    "name": "SubsetCheckOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface SubsetCheckOptions {\n    /** Require the verified-module directive as the first statement. Default: false. */\n    readonly requireDirective?: boolean;\n    /** Directive string required when `requireDirective` is true. Default: `\"use nifra-verified\"`. */\n    readonly directive?: string;\n    /** Names of declared `defineBoundaryAxiom` bindings allowed as external calls. */\n    readonly allowedBoundaries?: ReadonlySet<string>;\n    /** Additional framework-specific server-only package names forbidden in verified frontend modules. */\n    readonly extraServerOnlyPackages?: Iterable<string>;\n    /** Explicitly classify module boundary; defaults to `\"frontend\"` for `frontend/`, `routes/`, or `client/` paths. */\n    readonly target?: \"backend\" | \"frontend\";\n}"
+  },
+  {
+    "name": "SubsetCheckResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface SubsetCheckResult {\n    readonly ok: boolean;\n    readonly file: string;\n    readonly hasDirective: boolean;\n    readonly diagnostics: readonly VerifyDiagnostic[];\n}"
+  },
+  {
+    "name": "SubsetCheckResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface SubsetCheckResult {\n    readonly ok: boolean;\n    readonly file: string;\n    readonly hasDirective: boolean;\n    readonly diagnostics: readonly VerifyDiagnostic[];\n}"
+  },
+  {
     "name": "SvelteUI",
     "kind": "interface",
     "package": "@nifrajs/web-svelte",
@@ -18998,6 +20071,36 @@
     "kind": "interface",
     "package": "@nifrajs/middleware",
     "signature": "export interface TimingOptions {\n    /** Name for the automatic total request metric. Default `\"total\"`; set `false` to disable. */\n    readonly total?: string | false;\n    /** Decimal places for durations. Default `1`. */\n    readonly precision?: number;\n    /** Only emit timing for matching requests. Default `true`. */\n    readonly enabled?: boolean | ((request: Request) => boolean);\n}"
+  },
+  {
+    "name": "TlaErrorClassification",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type TlaErrorClassification = \"unsupported\" | \"typescript\" | \"syntax\" | \"other\";"
+  },
+  {
+    "name": "TlaExtractResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface TlaExtractResult {\n    readonly proofs: readonly TlaModelProofDefinition[];\n    readonly includedModules: readonly string[];\n    readonly skipped: readonly string[];\n}"
+  },
+  {
+    "name": "TlaModelProofDefinition",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface TlaModelProofDefinition {\n    readonly kind: \"tla-model\";\n    readonly id: string;\n    readonly module: string;\n    readonly fileName: string;\n    readonly source: string;\n    /** Optional in-memory virtual files map for multi-file `*.tla.ts` specs (never follows symlinks). */\n    readonly files?: Readonly<Record<string, string>>;\n    readonly deadlock?: boolean;\n    readonly maxStoredValues?: number;\n    readonly maxHeapObjects?: number;\n    readonly timeoutMs?: number;\n}"
+  },
+  {
+    "name": "TlaProofRunReport",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface TlaProofRunReport extends ProofRunReport {\n    readonly tlaVersion?: string;\n    /** Set when TLA-ts rejected the module due to unsupported TS features or syntax rather than a real bug. */\n    readonly errorClassification?: TlaErrorClassification;\n}"
+  },
+  {
+    "name": "TlaVerifyOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface TlaVerifyOptions {\n    readonly maxStoredValues?: number;\n    readonly maxHeapObjects?: number;\n    readonly timeoutMs?: number;\n    /** Optional override for the `tla` module specifier (useful for isolated tests). */\n    readonly tlaModuleSpecifier?: string;\n}"
   },
   {
     "name": "TlsOptions",
@@ -19594,6 +20697,19 @@
     "signature": "export type UiExtensionSlot = \"sidebar\" | \"main\" | \"timeline\" | \"diff\" | \"workflow\" | \"status\";"
   },
   {
+    "name": "UiExtractOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface UiExtractOptions {\n    /** Auto-inferred invariant names to exclude (e.g. `[\"noPrototypePollution\"]`). */\n    readonly excludeInvariants?: readonly string[];\n}",
+    "doc": "/**\n * Automatically extract UI state-machine and predictive-UI model-checking obligations from\n * discovered frontend modules and exported `@nifrajs/webmcp` capabilities.\n */"
+  },
+  {
+    "name": "UiExtractResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface UiExtractResult {\n    readonly proofs: readonly AnyProofDefinition[];\n    readonly includedModules: readonly string[];\n    readonly stateMachinesAutoProved: number;\n    readonly predictiveCapabilitiesAutoProved: number;\n    readonly skipped: readonly string[];\n}"
+  },
+  {
     "name": "UiReloadResult",
     "kind": "interface",
     "package": "@nifrajs/coding-agent",
@@ -19828,13 +20944,13 @@
     "name": "VERSION",
     "kind": "const",
     "package": "@nifrajs/core",
-    "signature": "export declare const VERSION: \"5.20.0\";"
+    "signature": "export declare const VERSION: \"5.21.0\";"
   },
   {
     "name": "VERSION",
     "kind": "const",
     "package": "nifra",
-    "signature": "export declare const VERSION: \"5.20.0\";"
+    "signature": "export declare const VERSION: \"5.21.0\";"
   },
   {
     "name": "ValidateUploadOptions",
@@ -19925,6 +21041,54 @@
     "signature": "export interface VerifiedJwt<C extends JwtClaims = JwtClaims> {\n    readonly header: JwtHeader;\n    readonly claims: C;\n    readonly token: string;\n}"
   },
   {
+    "name": "VerifiedModuleDigest",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface VerifiedModuleDigest {\n    readonly path: string;\n    readonly sha256: string;\n}"
+  },
+  {
+    "name": "VerifiedModuleDigest",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface VerifiedModuleDigest {\n    readonly path: string;\n    readonly sha256: string;\n}"
+  },
+  {
+    "name": "VerifyDiagnostic",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface VerifyDiagnostic {\n    readonly code: VerifyDiagnosticCode;\n    readonly severity: VerifySeverity;\n    readonly message: string;\n    readonly file?: string;\n    readonly line?: number;\n    /** Token-only evidence (never raw secrets or user payloads). */\n    readonly evidence?: readonly string[];\n    readonly fix?: VerifyDiagnosticFix;\n    readonly verify?: string;\n}"
+  },
+  {
+    "name": "VerifyDiagnostic",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface VerifyDiagnostic {\n    readonly code: VerifyDiagnosticCode;\n    readonly severity: VerifySeverity;\n    readonly message: string;\n    readonly file?: string;\n    readonly line?: number;\n    /** Token-only evidence (never raw secrets or user payloads). */\n    readonly evidence?: readonly string[];\n    readonly fix?: VerifyDiagnosticFix;\n    readonly verify?: string;\n}"
+  },
+  {
+    "name": "VerifyDiagnosticCode",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type VerifyDiagnosticCode = \"NF-V001\" | \"NF-V002\" | \"NF-V003\" | \"NF-V101\" | \"NF-V102\" | \"NF-V103\" | \"NF-V104\" | \"NF-V105\" | \"NF-V106\" | \"NF-V201\" | \"NF-V202\" | \"NF-V203\" | \"NF-V301\" | \"NF-V302\";"
+  },
+  {
+    "name": "VerifyDiagnosticCode",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type VerifyDiagnosticCode = \"NF-V001\" | \"NF-V002\" | \"NF-V003\" | \"NF-V101\" | \"NF-V102\" | \"NF-V103\" | \"NF-V104\" | \"NF-V105\" | \"NF-V106\" | \"NF-V201\" | \"NF-V202\" | \"NF-V203\" | \"NF-V301\" | \"NF-V302\";"
+  },
+  {
+    "name": "VerifyDiagnosticFix",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface VerifyDiagnosticFix {\n    readonly recipe: string;\n    readonly command?: string;\n}"
+  },
+  {
+    "name": "VerifyDiagnosticFix",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface VerifyDiagnosticFix {\n    readonly recipe: string;\n    readonly command?: string;\n}"
+  },
+  {
     "name": "VerifyJwtOptions",
     "kind": "interface",
     "package": "@nifrajs/middleware",
@@ -19935,6 +21099,56 @@
     "kind": "type",
     "package": "@nifrajs/middleware",
     "signature": "export type VerifyJwtResult<C extends JwtClaims = JwtClaims> = {\n    readonly ok: true;\n    readonly data: VerifiedJwt<C>;\n} | {\n    readonly ok: false;\n    readonly error: Error;\n};"
+  },
+  {
+    "name": "VerifyPreset",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface VerifyPreset {\n    /** Human-readable preset identifier (e.g. `\"nifra\"`, `\"nextjs\"`, `\"hono\"`). */\n    readonly name: string;\n    /** Default verified-module directive (overridden by `VerifyProjectOptions.directive`). */\n    readonly directive?: string;\n    /** Framework-specific server-only package specifiers forbidden in verified frontend modules. */\n    readonly serverOnlyPackages?: readonly string[];\n    /** Optional route discoverer used to enforce `requireRouteProofs`. */\n    readonly discoverRoutes?: RouteDiscoverer;\n    /** Optional external 64-hex SHA-256 subject hash resolver (e.g. L3 route manifest hash). */\n    readonly resolveSubjectHash?: (cwd: string) => Promise<string | undefined> | string | undefined;\n}"
+  },
+  {
+    "name": "VerifyPreset",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface VerifyPreset {\n    /** Human-readable preset identifier (e.g. `\"nifra\"`, `\"nextjs\"`, `\"hono\"`). */\n    readonly name: string;\n    /** Default verified-module directive (overridden by `VerifyProjectOptions.directive`). */\n    readonly directive?: string;\n    /** Framework-specific server-only package specifiers forbidden in verified frontend modules. */\n    readonly serverOnlyPackages?: readonly string[];\n    /** Optional route discoverer used to enforce `requireRouteProofs`. */\n    readonly discoverRoutes?: RouteDiscoverer;\n    /** Optional external 64-hex SHA-256 subject hash resolver (e.g. L3 route manifest hash). */\n    readonly resolveSubjectHash?: (cwd: string) => Promise<string | undefined> | string | undefined;\n}"
+  },
+  {
+    "name": "VerifyProjectOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface VerifyProjectOptions {\n    /** Project root directory. */\n    readonly cwd: string;\n    /** Relative paths to TypeScript modules subject to the verified-subset gate. */\n    readonly include: readonly string[];\n    /** Proof obligations to discharge (SMT policies/contracts, state machines, predictive UI, sagas). */\n    readonly proofs: readonly AnyProofDefinition[];\n    /** Optional framework preset supplying directive, server-only packages, route discovery, and subject hash. */\n    readonly preset?: VerifyPreset;\n    /** Require every discovered route matching these selectors to carry a discharged policy or contract proof. */\n    readonly requireRouteProofs?: readonly RouteSelector[];\n    /** Explicit audited external I/O boundaries. */\n    readonly boundaries?: readonly BoundaryAxiom[];\n    /** Directive required at top of included modules. Default: `preset.directive ?? \"use nifra-verified\"`. */\n    readonly directive?: string;\n    /** Extra framework-specific server-only package specifiers forbidden in frontend modules. */\n    readonly extraServerOnlyPackages?: Iterable<string>;\n    /** External 64-hex SHA-256 subject hash (e.g. L3 route manifest hash). If omitted, uses `preset.resolveSubjectHash` or derives deterministically from verified modules. */\n    readonly subjectHash?: string;\n    /** Certificate file path relative to `cwd`. Default: `\"nifra.proof.json\"`. */\n    readonly certificatePath?: string;\n    readonly z3Rlimit?: number;\n    readonly timeoutMs?: number;\n    readonly maxStates?: number;\n    readonly emitCert?: boolean;\n    readonly verifyCert?: boolean;\n    readonly sign?: string;\n    readonly signer?: (keyRef: string) => Promise<ProofCertificateSigner> | ProofCertificateSigner;\n    readonly publicKey?: (keyId: string) => Promise<CryptoKey> | CryptoKey;\n    readonly requireSignature?: boolean;\n}"
+  },
+  {
+    "name": "VerifyProjectOptions",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface VerifyProjectOptions {\n    /** Project root directory. */\n    readonly cwd: string;\n    /** Relative paths to TypeScript modules subject to the verified-subset gate. */\n    readonly include: readonly string[];\n    /** Proof obligations to discharge (SMT policies/contracts, state machines, predictive UI, sagas). */\n    readonly proofs: readonly AnyProofDefinition[];\n    /** Optional framework preset supplying directive, server-only packages, route discovery, and subject hash. */\n    readonly preset?: VerifyPreset;\n    /** Require every discovered route matching these selectors to carry a discharged policy or contract proof. */\n    readonly requireRouteProofs?: readonly RouteSelector[];\n    /** Explicit audited external I/O boundaries. */\n    readonly boundaries?: readonly BoundaryAxiom[];\n    /** Directive required at top of included modules. Default: `preset.directive ?? \"use nifra-verified\"`. */\n    readonly directive?: string;\n    /** Extra framework-specific server-only package specifiers forbidden in frontend modules. */\n    readonly extraServerOnlyPackages?: Iterable<string>;\n    /** External 64-hex SHA-256 subject hash (e.g. L3 route manifest hash). If omitted, uses `preset.resolveSubjectHash` or derives deterministically from verified modules. */\n    readonly subjectHash?: string;\n    /** Certificate file path relative to `cwd`. Default: `\"nifra.proof.json\"`. */\n    readonly certificatePath?: string;\n    readonly z3Rlimit?: number;\n    readonly timeoutMs?: number;\n    readonly maxStates?: number;\n    readonly emitCert?: boolean;\n    readonly verifyCert?: boolean;\n    readonly sign?: string;\n    readonly signer?: (keyRef: string) => Promise<ProofCertificateSigner> | ProofCertificateSigner;\n    readonly publicKey?: (keyId: string) => Promise<CryptoKey> | CryptoKey;\n    readonly requireSignature?: boolean;\n}"
+  },
+  {
+    "name": "VerifyProjectResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify",
+    "signature": "export interface VerifyProjectResult {\n    readonly ok: boolean;\n    readonly obligations: readonly DischargedObligation[];\n    readonly verifiedModules: readonly VerifiedModuleDigest[];\n    readonly assumedBoundaries: readonly AssumedBoundaryRecord[];\n    readonly diagnostics: readonly VerifyDiagnostic[];\n    readonly certificate?: ProofCertificate;\n    readonly certificatePath: string;\n    readonly signaturePath?: string;\n    readonly signatureVerified?: boolean;\n    readonly solverVersion?: string;\n}"
+  },
+  {
+    "name": "VerifyProjectResult",
+    "kind": "interface",
+    "package": "@nifrajs/verify-core",
+    "signature": "export interface VerifyProjectResult {\n    readonly ok: boolean;\n    readonly obligations: readonly DischargedObligation[];\n    readonly verifiedModules: readonly VerifiedModuleDigest[];\n    readonly assumedBoundaries: readonly AssumedBoundaryRecord[];\n    readonly diagnostics: readonly VerifyDiagnostic[];\n    readonly certificate?: ProofCertificate;\n    readonly certificatePath: string;\n    readonly signaturePath?: string;\n    readonly signatureVerified?: boolean;\n    readonly solverVersion?: string;\n}"
+  },
+  {
+    "name": "VerifySeverity",
+    "kind": "type",
+    "package": "@nifrajs/verify",
+    "signature": "export type VerifySeverity = \"error\" | \"warn\" | \"info\";",
+    "doc": "/** Stable NF-V### diagnostics emitted by @nifrajs/verify and `nifra verify`. */"
+  },
+  {
+    "name": "VerifySeverity",
+    "kind": "type",
+    "package": "@nifrajs/verify-core",
+    "signature": "export type VerifySeverity = \"error\" | \"warn\" | \"info\";",
+    "doc": "/** Stable NF-V### diagnostics emitted by @nifrajs/verify and `nifra verify`. */"
   },
   {
     "name": "VerifyWebhookOptions",
@@ -19982,6 +21196,13 @@
   {
     "name": "WasmBridgeExports",
     "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface WasmBridgeExports {\n    /** Returns a writable byte offset in WASM linear memory for incoming JS string payloads. */\n    scratch_ptr(byteLen: number): number;\n    /** Dispatches a scalar delegated event. Returns `1` to call `e.preventDefault()`. */\n    on_evt(evtType: number, handlerId: number, keyCode: number, mods: number): number;\n    /** Dispatches an input/change event whose UTF-8 value was written to `scratch_ptr`. */\n    on_str_evt(evtType: number, handlerId: number, byteLen: number): number;\n}",
+    "doc": "/** Minimal WASM exports required by the root event delegation dispatcher. */"
+  },
+  {
+    "name": "WasmBridgeExports",
+    "kind": "interface",
     "package": "@nifrajs/web-rust",
     "signature": "export interface WasmBridgeExports {\n    /** Returns a writable byte offset in WASM linear memory for incoming JS string payloads. */\n    scratch_ptr(byteLen: number): number;\n    /** Dispatches a scalar delegated event. Returns `1` to call `e.preventDefault()`. */\n    on_evt(evtType: number, handlerId: number, keyCode: number, mods: number): number;\n    /** Dispatches an input/change event whose UTF-8 value was written to `scratch_ptr`. */\n    on_str_evt(evtType: number, handlerId: number, byteLen: number): number;\n}",
     "doc": "/** Minimal WASM exports required by the root event delegation dispatcher. */"
@@ -19998,6 +21219,12 @@
     "package": "@nifrajs/image",
     "signature": "export interface WasmImageCodecs {\n    /** Decode any supported encoded image → RGBA. Throw on undecodable input. */\n    decode(bytes: Uint8Array): Promise<DecodedImage> | DecodedImage;\n    /**\n     * Whether `decode` already applies a JPEG's EXIF orientation. Left unset, the backend turns the\n     * pixels itself unless a quarter-turn image visibly decoded to its displayed size; a square image\n     * cannot show that, so it is always turned. jSquash's JPEG decoder does not orient.\n     */\n    readonly orientsJpeg?: boolean;\n    /** Resize RGBA to the target dimensions (the handler keeps the aspect ratio). */\n    resize(image: DecodedImage, width: number, height: number): Promise<DecodedImage> | DecodedImage;\n    /** Encode RGBA → the target format's bytes. */\n    encode(image: DecodedImage, format: OutputFormat, quality: number): Promise<Uint8Array> | Uint8Array;\n}",
     "doc": "/**\n * Pluggable WASM codec set - decode/resize/encode. Declared structurally so `@nifrajs/image` depends on no\n * WASM library; wire your own (jSquash is the common pure-WASM, edge-safe choice). The handler probes\n * dimensions from the source header (bomb-safe), so `decode` runs only inside `transform`.\n */"
+  },
+  {
+    "name": "WasmUrlOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface WasmUrlOptions {\n    /** Optional allowlist of trusted HTTPS origins (e.g. `[\"https://cdn.example.com\"]`). */\n    readonly allowedOrigins?: readonly string[] | undefined;\n}"
   },
   {
     "name": "WebAppI18n",
@@ -20779,6 +22006,13 @@
     "doc": "/**\n * Wire a standard server-side `WebSocket` to a nifra {@link WebSocketHandler}, returning the portable\n * {@link NifraWebSocket}. Shared by the Deno and Workers bridges. `openNow` fires `open` immediately\n * (Workers, where the socket is already open after `accept()`); otherwise `open` waits for the socket's\n * `open` event (Deno). Lifecycle callbacks are error-isolated - a throw (or async rejection) routes to\n * `error()` and never tears the process down; binary frames are normalized to `Uint8Array`.\n */"
   },
   {
+    "name": "auditBloodBrowserEffects",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function auditBloodBrowserEffects(source: string, forbidden?: ReadonlySet<string>): readonly BloodEffectViolation[];",
+    "doc": "/**\n * Scans Blood source code (including multi-line `needs { ... }` clauses) for forbidden host-I/O\n * or unaudited crypto/TLS capabilities in a browser-targeted WASM package.\n */"
+  },
+  {
     "name": "authed",
     "kind": "function",
     "package": "@nifrajs/better-auth",
@@ -20809,6 +22043,13 @@
     "package": "@nifrajs/authjs",
     "signature": "export declare function authjs(config: AuthJSConfig, options?: AuthJSOptions): import(\"@nifrajs/core/server\").IdentityPlugin<never>;",
     "doc": "/**\n * Mount an Auth.js instance into a nifra app: serves `${basePath}/*` (default `/api/auth/*`) for\n * `GET` + `POST`, so sign-in, OAuth callbacks, session, sign-out, and CSRF all run on your server\n * through `@auth/core` itself. A type-IDENTITY plugin (see `defineIdentityPlugin`): mounting never\n * changes the route registry's type, so the typed client keeps working below the mount.\n *\n * Idempotent (named `\"authjs\"` - applying twice mounts once).\n */"
+  },
+  {
+    "name": "autoExtractProjectProofs",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function autoExtractProjectProofs(cwd: string, options?: AutoExtractOptions): Promise<AutoExtractReport>;",
+    "doc": "/**\n * Automatically extract backend and UI formal proof obligations from a Nifra project\n * with zero extra user-authored proof code.\n */"
   },
   {
     "name": "autoReflectJsonSchema",
@@ -20885,6 +22126,34 @@
     "package": "@nifrajs/web",
     "signature": "export declare function bindList<T, E extends ListNode = HTMLElement>(source: () => readonly T[], container: ListContainer<NoInfer<E>>, options: BindListOptions<T, E>): () => void;",
     "doc": "/**\n * Render a list signal (or any getter) into `container` with keyed reconciliation. A surviving item\n * keeps its node, so focus, selection and input state survive a reorder. A render with no earlier\n * nodes replaces the container's children; later renders move only the nodes outside the longest\n * run already in order. `key`, `create` and `update` run untracked: a signal they read does not\n * re-render the list. Returns the disposer; inside an island the binding also stops on unmount.\n */"
+  },
+  {
+    "name": "bloodAdapter",
+    "kind": "const",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare const bloodAdapter: RenderAdapter;",
+    "doc": "/** Default `@nifrajs/web-blood` render adapter for `@nifrajs/web`'s `renderPage` / `createWebApp`. */"
+  },
+  {
+    "name": "bloodBunPlugin",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function bloodBunPlugin(generate: \"dom\" | \"ssr\", options: BloodPluginOptions): NifraBloodBunPlugin;",
+    "doc": "/**\n * Bun build/runtime plugin for `@nifrajs/web-blood`.\n * Pass `\"dom\"` for the browser bundle and `\"ssr\"` for the server bundle.\n */"
+  },
+  {
+    "name": "bloodIsland",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function bloodIsland(options: BloodIslandOptions): SafeHtml;",
+    "doc": "/**\n * Renders a semantic, zero-JS-fallback SSR wrapper for a lazy-hydrated Blood/WASM island.\n * Throws if `wasmUrl` violates the same-origin/allowlist policy or `props` fails validation.\n */"
+  },
+  {
+    "name": "bloodVitePlugin",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function bloodVitePlugin(options: BloodPluginOptions, onBloodChange?: (file: string) => void): NifraBloodVitePlugin;",
+    "doc": "/** Vite plugin exposing `nifra-blood:<pkg>` virtual modules and `.blood` file hot-update hooks. */"
   },
   {
     "name": "bodyCeiling",
@@ -21013,6 +22282,12 @@
     "doc": "/** Every file a client build emitted, by request path: its `assets` and the `public/` files it copied. */"
   },
   {
+    "name": "buildBloodWasmCommand",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function buildBloodWasmCommand(options: BloodPluginOptions): BloodWasmBuildPlan;"
+  },
+  {
     "name": "buildClient",
     "kind": "function",
     "package": "@nifrajs/web",
@@ -21093,6 +22368,27 @@
     "kind": "function",
     "package": "@nifrajs/cli",
     "signature": "export declare function buildProjectWorkGraph(input: WorkGraphBuildInput, options?: {\n    readonly changedFiles?: readonly string[];\n    readonly minLevel?: number;\n}): Promise<ProjectWorkGraphResult>;"
+  },
+  {
+    "name": "buildProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function buildProofCertificate(input: BuildProofCertificateInput): ProofCertificate;",
+    "doc": "/** Build a fail-closed Proof Certificate; refuses if any obligation is not `proved`. */"
+  },
+  {
+    "name": "buildProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function buildProofCertificate(input: BuildProofCertificateInput): ProofCertificate;",
+    "doc": "/** Build a fail-closed Proof Certificate; refuses if any obligation is not `proved`. */"
+  },
+  {
+    "name": "buildResponseBoundPostcondition",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function buildResponseBoundPostcondition(responseSchema: JsonSchema | undefined, paramNames: readonly string[]): ((...args: unknown[]) => boolean) | undefined;",
+    "doc": "/**\n * Build a pure SMT-compilable postcondition function source string from a response JSON Schema,\n * verifying that returned top-level numeric fields stay within their declared inclusive and\n * exclusive bounds. String lengths and other constraints are not checked. A numeric bound it cannot\n * express yields no postcondition, which leaves the route unproved.\n */"
   },
   {
     "name": "buildRouteManifest",
@@ -21288,11 +22584,35 @@
     "doc": "/** The canonical JSON text of `value`. Throws a `TypeError` on a value JSON cannot carry. */"
   },
   {
+    "name": "canonicalJson",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function canonicalJson(value: unknown): string;"
+  },
+  {
+    "name": "canonicalJson",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function canonicalJson(value: unknown): string;"
+  },
+  {
     "name": "canonicalManifest",
     "kind": "function",
     "package": "@nifrajs/core",
     "signature": "export declare function canonicalManifest(manifest: Pick<NifraManifest, \"manifestVersion\" | \"routes\">): string;",
     "doc": "/** Canonical bytes are stable across runtime, object-key order, and route registration order. */"
+  },
+  {
+    "name": "canonicalProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function canonicalProofCertificate(cert: ProofCertificateBody): string;"
+  },
+  {
+    "name": "canonicalProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function canonicalProofCertificate(cert: ProofCertificateBody): string;"
   },
   {
     "name": "canonicalizeIdempotencyBody",
@@ -21413,6 +22733,13 @@
     "doc": "/**\n * Render each page on `host`, then fetch every same-origin file each page references, following\n * scripts' imports and stylesheets' `url()`s, and expect 200 for all of them; then expect each\n * `refused` path to answer `refusedStatus`. Cross-origin references are skipped: they are not this\n * app's to serve.\n */"
   },
   {
+    "name": "checkNifraRouteProofCoverage",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function checkNifraRouteProofCoverage(source: unknown, selectors: readonly AssuranceRouteSelector[], provedRoutes: ReadonlySet<string>, definitions?: ReadonlyMap<string, CapabilityDefinition>): readonly VerifyDiagnostic[];",
+    "doc": "/**\n * Verify that every reflected Nifra route matching `selectors` is covered by a discharged\n * policy or contract proof (`METHOD /path`). Returns `NF-V301` diagnostics for any gaps.\n */"
+  },
+  {
     "name": "checkResponseContract",
     "kind": "function",
     "package": "@nifrajs/core",
@@ -21441,10 +22768,31 @@
     "doc": "/**\n * Dev only: report each same-origin style rule whose selector the slot wrappers around `page` stop\n * matching (`NIFRA_KEEPALIVE_DIRECT_CHILD_CSS`). A stylesheet the page cannot read is skipped.\n */"
   },
   {
+    "name": "checkSqlTenantScope",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function checkSqlTenantScope(project: DiscoveredProject, options?: SqlTenantScopeOptions): SqlTenantScopeResult;",
+    "doc": "/**\n * Statically check that Drizzle fluent `select`, `update` and `delete` chains on tenant-scoped tables\n * include a tenant filter, joined tables included. Raw SQL and other query forms are not inspected, so `ok: true` with\n * `queriesChecked: 0` says nothing about them.\n */"
+  },
+  {
     "name": "checkTrajectoryInvariants",
     "kind": "function",
     "package": "@nifrajs/testing",
     "signature": "export declare function checkTrajectoryInvariants(result: AgentRunResult<unknown>, options?: TrajectoryInvariantOptions): readonly TrajectoryInvariantResult[];"
+  },
+  {
+    "name": "checkVerifiedSubset",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function checkVerifiedSubset(file: string, sourceText: string, options?: SubsetCheckOptions): SubsetCheckResult;",
+    "doc": "/**\n * Nifra-aware wrapper over `@nifrajs/verify-core`'s `checkVerifiedSubset` that automatically\n * includes `NIFRA_SERVER_ONLY_PACKAGES` in the frontend closed-world boundary.\n */"
+  },
+  {
+    "name": "checkVerifiedSubset",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function checkVerifiedSubset(file: string, sourceText: string, options?: SubsetCheckOptions): SubsetCheckResult;",
+    "doc": "/** Check a single TypeScript source string against the `\"use nifra-verified\"` subset. */"
   },
   {
     "name": "childProcessBaseEnv",
@@ -21480,6 +22828,12 @@
     "package": "@nifrajs/web",
     "signature": "export declare function classify(name: string, message: string, fromNifra?: boolean): {\n    code: string;\n    cause?: string;\n    fix?: string;\n    docsAnchor?: string;\n    fixOptions?: readonly FixOption[] | undefined;\n    severity?: \"warning\" | undefined;\n};",
     "doc": "/** Classify an error name+message against the catalog; falls back to the generic unhandled code. */"
+  },
+  {
+    "name": "classifyTlaError",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function classifyTlaError(err: unknown): TlaErrorClassification;"
   },
   {
     "name": "claudeMd",
@@ -21658,6 +23012,20 @@
     "signature": "export declare function compileComponentModule(source: string, file: string, root: string, environment: string, kind?: \"server\" | \"island\"): CompiledComponentModule;"
   },
   {
+    "name": "compileFunctionToSmt",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function compileFunctionToSmt(fn: Function | string, argValues: readonly SmtValue[], safety?: string[]): SmtValue;",
+    "doc": "/**\n * Compile a pure JS/TS function (passed directly as a function value or source string) into an\n * `SmtValue` given symbolic parameter bindings.\n */"
+  },
+  {
+    "name": "compileFunctionToSmt",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function compileFunctionToSmt(fn: Function | string, argValues: readonly SmtValue[], safety?: string[]): SmtValue;",
+    "doc": "/**\n * Compile a pure JS/TS function (passed directly as a function value or source string) into an\n * `SmtValue` given symbolic parameter bindings.\n */"
+  },
+  {
     "name": "compileRoutePattern",
     "kind": "function",
     "package": "@nifrajs/core",
@@ -21814,6 +23182,20 @@
     "package": "@nifrajs/core",
     "signature": "export declare function computeIdempotencyFingerprint(method: string, path: string, body: Uint8Array, contentType?: string): Promise<string>;",
     "doc": "/**\n * SHA-256 fingerprint binding a key to one request: method, path (+ query), and the raw body bytes.\n * A collision-resistant hash matters - a weak hash would let a crafted body replay another's response.\n */"
+  },
+  {
+    "name": "computeProofCacheKey",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function computeProofCacheKey(input: ProofCacheKeyInput): string;",
+    "doc": "/** Compute a deterministic 64-char hex cache key for a single formal proof obligation. */"
+  },
+  {
+    "name": "computeProofCacheKey",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function computeProofCacheKey(input: ProofCacheKeyInput): string;",
+    "doc": "/** Compute a deterministic 64-char hex cache key for a single formal proof obligation. */"
   },
   {
     "name": "computed",
@@ -22050,6 +23432,19 @@
     "package": "@nifrajs/authjs",
     "signature": "export declare function createAuthClient(options?: AuthClientOptions): AuthClient;",
     "doc": "/** Create the client. Stateless - every call hits the endpoints, so servers stay authoritative. */"
+  },
+  {
+    "name": "createBloodAdapter",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function createBloodAdapter(config?: BloodAdapterOptions): RenderAdapter;",
+    "doc": "/**\n * Creates a `@nifrajs/web` `RenderAdapter` for Blood/WASM applications.\n * Validates `wasmUrl` (if provided) before emitting `<link rel=\"preload\">` in `hydrationHead()`.\n */"
+  },
+  {
+    "name": "createBridge",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function createBridge(root: Element, memory: WebAssembly.Memory, exports: WasmBridgeExports, doc?: BridgeDocument): DomBridge;"
   },
   {
     "name": "createBridge",
@@ -22825,6 +24220,12 @@
   {
     "name": "decodeStrategy",
     "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function decodeStrategy(rawValue: string | null): IslandStrategy;"
+  },
+  {
+    "name": "decodeStrategy",
+    "kind": "function",
     "package": "@nifrajs/web-rust",
     "signature": "export declare function decodeStrategy(rawValue: string | null): IslandStrategy;"
   },
@@ -22890,6 +24291,18 @@
     "package": "@nifrajs/core",
     "signature": "export declare function defineAssurancePolicy(policy: AssurancePolicy): AssurancePolicy;",
     "doc": "/** Validate and freeze an ordered assurance policy. */"
+  },
+  {
+    "name": "defineBoundaryAxiom",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function defineBoundaryAxiom<TInput = unknown, TOutput = unknown>(spec: Omit<BoundaryAxiom<TInput, TOutput>, \"kind\">): BoundaryAxiom<TInput, TOutput>;"
+  },
+  {
+    "name": "defineBoundaryAxiom",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function defineBoundaryAxiom<TInput = unknown, TOutput = unknown>(spec: Omit<BoundaryAxiom<TInput, TOutput>, \"kind\">): BoundaryAxiom<TInput, TOutput>;"
   },
   {
     "name": "defineCapabilityPolicy",
@@ -22960,6 +24373,18 @@
     "doc": "/** Validate route options and detect collisions across optional path expansions. */"
   },
   {
+    "name": "defineContractProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function defineContractProof(spec: ContractProofInput): ContractProofDefinition;"
+  },
+  {
+    "name": "defineContractProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function defineContractProof(spec: ContractProofInput): ContractProofDefinition;"
+  },
+  {
     "name": "defineCopy",
     "kind": "function",
     "package": "@nifrajs/i18n",
@@ -22979,6 +24404,18 @@
     "package": "@nifrajs/env",
     "signature": "export declare function defineEnv<S extends EnvShape>(shape: S, options?: DefineEnvOptions): EnvResult<S>;",
     "doc": "/**\n * Validate the environment against a schema and return a **frozen, typed** object - or throw at\n * startup listing **every** problem at once (not just the first), so a misconfigured deploy fails\n * loud and immediately instead of erroring on the first request that touches a bad var. This is the\n * boot-time half of nifra's \"validate at every boundary\" rule, for config.\n *\n * ```ts\n * // env.ts - imported once at startup\n * import { defineEnv, env } from \"@nifrajs/env\"\n * export const ENV = defineEnv({\n *   DATABASE_URL: env.url(),\n *   PORT: env.port({ default: 3000 }),\n *   NODE_ENV: env.enum([\"development\", \"production\", \"test\"], { default: \"development\" }),\n *   STRIPE_SECRET: env.string(),\n *   DEBUG: env.boolean({ default: false }),\n * })\n * // ENV.PORT: number, ENV.NODE_ENV: \"development\" | \"production\" | \"test\", … all validated.\n * ```\n *\n * Errors name the offending variable and the reason - never its value (it may be a secret). BYO\n * validators (`t`, zod, valibot) work too, but their messages may quote the value, so a set value\n * they refuse is reported as invalid without their words; an unset one shows their message. Only the\n * `env.*` helpers coerce from strings, so a plain `t.number()` would see the raw string - use\n * `env.number()` for coercion.\n */"
+  },
+  {
+    "name": "defineEquivalenceProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function defineEquivalenceProof(spec: Omit<EquivalenceProofDefinition, \"kind\">): EquivalenceProofDefinition;"
+  },
+  {
+    "name": "defineEquivalenceProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function defineEquivalenceProof(spec: Omit<EquivalenceProofDefinition, \"kind\">): EquivalenceProofDefinition;"
   },
   {
     "name": "defineEventContract",
@@ -23061,6 +24498,30 @@
     "signature": "export declare function definePlugin<In extends PluginHost = AnyServer, Out extends PluginHost = In, Apply extends (app: In) => Out = (app: In) => Out>(name: string, apply: Apply & ((app: In) => Out)): Apply extends <Host extends PluginHost>(app: Host) => Host ? Apply & {\n    readonly pluginName?: string;\n} : DefinePluginResult<In, Out>;"
   },
   {
+    "name": "definePolicyProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function definePolicyProof(spec: Omit<PolicyProofDefinition, \"kind\">): PolicyProofDefinition;"
+  },
+  {
+    "name": "definePolicyProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function definePolicyProof(spec: Omit<PolicyProofDefinition, \"kind\">): PolicyProofDefinition;"
+  },
+  {
+    "name": "definePredictiveProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function definePredictiveProof<State, Input, Output>(spec: Omit<PredictiveProofDefinition<State, Input, Output>, \"kind\">): PredictiveProofDefinition<State, Input, Output>;"
+  },
+  {
+    "name": "definePredictiveProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function definePredictiveProof<State, Input, Output>(spec: Omit<PredictiveProofDefinition<State, Input, Output>, \"kind\">): PredictiveProofDefinition<State, Input, Output>;"
+  },
+  {
     "name": "defineReplayFile",
     "kind": "function",
     "package": "@nifrajs/core",
@@ -23089,6 +24550,18 @@
     "doc": "/** Validate and freeze a saga definition. */"
   },
   {
+    "name": "defineSagaProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function defineSagaProof<TState>(spec: Omit<SagaProofDefinition<TState>, \"kind\">): SagaProofDefinition<TState>;"
+  },
+  {
+    "name": "defineSagaProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function defineSagaProof<TState>(spec: Omit<SagaProofDefinition<TState>, \"kind\">): SagaProofDefinition<TState>;"
+  },
+  {
     "name": "defineServerComponent",
     "kind": "function",
     "package": "@nifrajs/web",
@@ -23100,6 +24573,25 @@
     "package": "@nifrajs/web",
     "signature": "export declare const defineShellLoader: <Data>(loader: (ctx: ShellCtx) => Data | Promise<Data>) => ((ctx: ShellCtx) => Data | Promise<Data>);",
     "doc": "/** Types a backend half's `shellLoader` from its context; returns it unchanged. */"
+  },
+  {
+    "name": "defineStateMachine",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function defineStateMachine<State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, \"kind\">): StateMachineDefinition<State, Event>;"
+  },
+  {
+    "name": "defineStateMachine",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function defineStateMachine<State, Event extends string>(spec: Omit<StateMachineDefinition<State, Event>, \"kind\">): StateMachineDefinition<State, Event>;"
+  },
+  {
+    "name": "defineTlaModelProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function defineTlaModelProof(spec: Omit<TlaModelProofDefinition, \"kind\">): TlaModelProofDefinition;",
+    "doc": "/** Declare a TLA-ts model-checking proof obligation bound to a TypeScript module. */"
   },
   {
     "name": "defineTool",
@@ -23175,6 +24667,12 @@
     "package": "@nifrajs/web",
     "signature": "export declare function detectServerOnlyInClient(graph: ClientModuleGraph): ReadonlyArray<ServerOnlyFinding>;",
     "doc": "/**\n * Scan a build's metafile for any module that opts into the `server-only` marker (a side-effect\n * `import \"@nifrajs/web/backend-only\"`) yet landed in a CLIENT output chunk, returning a sorted, deduped\n * list of {@link ServerOnlyFinding}s. Mirrors {@link detectNodeBuiltinsInClient}: it reads the SAME\n * graph facts - which inputs import the marker (the \"marked\" modules), which chunk each landed in (the\n * per-output `inputs`), and the shortest import chain from a user entry to it. The marker module ITSELF\n * (which imports nothing) is excluded - only the modules that *opt in* are flagged. Pure + exported for\n * unit testing. Empty ⇒ clean.\n */"
+  },
+  {
+    "name": "detectTlaPackageVersion",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function detectTlaPackageVersion(): string;"
   },
   {
     "name": "devHotComponent",
@@ -23325,6 +24823,13 @@
     "package": "@nifrajs/web",
     "signature": "export declare function discoverRoutes(dir: string, options?: DiscoverRoutesOptions): Manifest;",
     "doc": "/** Scan a `routes/` directory (recursively) and build the route manifest. */"
+  },
+  {
+    "name": "discoverVerifiableModules",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function discoverVerifiableModules(cwd: string, options?: DiscoverProjectOptions): Promise<DiscoveredProject>;",
+    "doc": "/**\n * Discover TypeScript modules in a Nifra project without requiring `\"use nifra-verified\"`.\n */"
   },
   {
     "name": "disposeComponentPortals",
@@ -23530,6 +25035,13 @@
   {
     "name": "errorBoundary",
     "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function errorBoundary(fallback: unknown): ErrorBoundaryElement;",
+    "doc": "/**\n * Builds an error-boundary chain element bound to `fallback` (a route's `_error` component).\n * DOM-transparent when no error occurs so SSR hydration markers stay aligned.\n */"
+  },
+  {
+    "name": "errorBoundary",
+    "kind": "function",
     "package": "@nifrajs/web-preact",
     "signature": "export declare function errorBoundary(fallback: unknown): unknown;",
     "doc": "/**\n * Build an error-boundary chain element bound to `fallback` (a route's `_error` component). nifra's\n * client codegen inserts it before the page in the matched chain; a render error in the subtree renders\n * `fallback` with `{ data: { name, message } }` instead of crashing the app. DOM-transparent (it renders\n * its children directly - no wrapper element), so it adds no markup and never disturbs hydration.\n */"
@@ -23586,9 +25098,23 @@
   {
     "name": "escapeAttr",
     "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function escapeAttr(input: string): string;",
+    "doc": "/** Escapes an HTML attribute value (`&`, `\"`, `'`, `<`, `>`). */"
+  },
+  {
+    "name": "escapeAttr",
+    "kind": "function",
     "package": "@nifrajs/web-rust",
     "signature": "export declare function escapeAttr(input: string): string;",
     "doc": "/** Escapes an HTML attribute value (`&`, `\"`, `'`, `<`, `>`). */"
+  },
+  {
+    "name": "escapeHtml",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function escapeHtml(input: string): string;",
+    "doc": "/** Escapes HTML text (`&`, `<`, `>`). */"
   },
   {
     "name": "escapeHtml",
@@ -23776,6 +25302,33 @@
     "doc": "/** Project a set of extensions under a single trusted allowlist, preserving order. */"
   },
   {
+    "name": "extractBackendProofs",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function extractBackendProofs(project: DiscoveredProject, options?: BackendExtractOptions): Promise<BackendExtractResult>;",
+    "doc": "/**\n * Automatically extract backend SMT policy proofs, schema-contract proofs, and pure saga\n * proofs from a discovered Nifra project without requiring manual proof boilerplate.\n */"
+  },
+  {
+    "name": "extractDiffEquivalenceProofs",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function extractDiffEquivalenceProofs(project: DiscoveredProject, baseRef: string): {\n    readonly proofs: readonly EquivalenceProofDefinition[];\n    readonly skipped: readonly string[];\n};",
+    "doc": "/**\n * Extract Z3 differential equivalence proofs for all pure functions modified relative to `baseRef`.\n */"
+  },
+  {
+    "name": "extractTlaProofs",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function extractTlaProofs(project: DiscoveredProject): TlaExtractResult;",
+    "doc": "/**\n * Auto-discover TLA-ts verifiable modules (`*.tla.ts` specs and stateful frontend/TS modules\n * with top-level `let` state + exported actions/invariants that fall outside Nifra's pure subset).\n */"
+  },
+  {
+    "name": "extractUiProofs",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function extractUiProofs(project: DiscoveredProject, options?: UiExtractOptions): Promise<UiExtractResult>;"
+  },
+  {
     "name": "failResponseFinalization",
     "kind": "function",
     "package": "@nifrajs/kit",
@@ -23878,6 +25431,20 @@
     "doc": "/** Fixed delay before every retry. */"
   },
   {
+    "name": "flattenDomain",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function flattenDomain(domain: Readonly<Record<string, DomainType>>): FlattenedDomain;",
+    "doc": "/** Flatten a named map of symbolic inputs into SMT-LIB2 declarations and domain constraints. */"
+  },
+  {
+    "name": "flattenDomain",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function flattenDomain(domain: Readonly<Record<string, DomainType>>): FlattenedDomain;",
+    "doc": "/** Flatten a named map of symbolic inputs into SMT-LIB2 declarations and domain constraints. */"
+  },
+  {
     "name": "flyAdapter",
     "kind": "const",
     "package": "@nifrajs/deploy-fly",
@@ -23930,6 +25497,18 @@
     "package": "@nifrajs/web",
     "signature": "export declare function formatConsoleArgs(args: readonly unknown[]): string;",
     "doc": "/** Format console arguments the way the console itself would, without color. */"
+  },
+  {
+    "name": "formatCounterexampleEvidence",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function formatCounterexampleEvidence(model: Readonly<Record<string, string | number | boolean>>): string;"
+  },
+  {
+    "name": "formatCounterexampleEvidence",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function formatCounterexampleEvidence(model: Readonly<Record<string, string | number | boolean>>): string;"
   },
   {
     "name": "formatManifestDrift",
@@ -24048,6 +25627,13 @@
     "package": "create-nifra",
     "signature": "export declare function geminiMd(): string;",
     "doc": "/** `GEMINI.md`: Gemini CLI expands `@./AGENTS.md` imports in its context files. */"
+  },
+  {
+    "name": "generateBloodRouteContracts",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function generateBloodRouteContracts(routes: readonly BloodRouteContractInput[]): string;",
+    "doc": "/** Generates a complete `.nifra/blood-contracts/contracts.blood` module for a set of Nifra routes. */"
   },
   {
     "name": "generateClientEntry",
@@ -24170,6 +25756,18 @@
     "doc": "/**\n * Resolve the better-auth session for a request - a thin, typed wrapper over `auth.api.getSession`.\n * Returns `null` when unauthenticated. Accepts a raw `Request` for handlers/loaders, native\n * `Headers`, or the body-blind `AuthHeaders` capsule supplied by `authenticate()`.\n *\n * ```ts\n * const session = await getSession(auth, c.req) // typed: { user, session } | null\n * if (session) c.set.headers[\"x-user\"] = session.user.id\n * ```\n */"
   },
   {
+    "name": "getZ3Version",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function getZ3Version(explicit?: string, timeoutMs?: number): Promise<string | undefined>;"
+  },
+  {
+    "name": "getZ3Version",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function getZ3Version(explicit?: string, timeoutMs?: number): Promise<string | undefined>;"
+  },
+  {
     "name": "githubDeployWorkflow",
     "kind": "function",
     "package": "create-nifra",
@@ -24196,6 +25794,20 @@
     "package": "@nifrajs/graphql",
     "signature": "export declare function graphqlWebSocket<Context extends Record<string, unknown> = Record<string, unknown>>(options: GraphqlWsOptions<Context>): WebSocketHandler<GraphqlWsConnection>;",
     "doc": "/**\n * Build a nifra {@link WebSocketHandler} that terminates the `graphql-transport-ws` protocol. Register\n * it on a route enabled with `.use(websocket())`:\n *\n * ```ts\n * import { websocket } from \"@nifrajs/core/ws\"\n * import { graphqlWebSocket } from \"@nifrajs/graphql/ws\"\n *\n * const app = server().use(websocket()).ws(\"/graphql\", graphqlWebSocket({ schema, context }))\n * ```\n *\n * The route MUST negotiate the `graphql-transport-ws` subprotocol at the WebSocket layer for a browser\n * `graphql-ws` client to connect.\n */"
+  },
+  {
+    "name": "guardBoundary",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function guardBoundary<T>(boundaryId: string, validator: BoundaryValidator<T>, call: () => Promise<unknown> | unknown, onViolation?: (error: BoundaryAssumptionError) => void): Promise<T>;",
+    "doc": "/**\n * Execute an external I/O call and validate its returned value against the boundary's assumed\n * schema before handing it to verified code. Throws `BoundaryAssumptionError` on violation.\n */"
+  },
+  {
+    "name": "guardBoundary",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function guardBoundary<T>(boundaryId: string, validator: BoundaryValidator<T>, call: () => Promise<unknown> | unknown, onViolation?: (error: BoundaryAssumptionError) => void): Promise<T>;",
+    "doc": "/**\n * Execute an external I/O call and validate its returned value against the boundary's assumed\n * schema before handing it to verified code. Throws `BoundaryAssumptionError` on violation.\n */"
   },
   {
     "name": "guardComponentProps",
@@ -24384,6 +25996,13 @@
   {
     "name": "html",
     "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function html(strings: TemplateStringsArray, ...values: readonly RustRenderResult[]): SafeHtml;",
+    "doc": "/** Auto-escaping HTML tagged template for Rust-adapter layouts and hybrid routes. */"
+  },
+  {
+    "name": "html",
+    "kind": "function",
     "package": "@nifrajs/web-rust",
     "signature": "export declare function html(strings: TemplateStringsArray, ...values: readonly RustRenderResult[]): SafeHtml;",
     "doc": "/** Auto-escaping HTML tagged template for Rust-adapter layouts and hybrid routes. */"
@@ -24408,6 +26027,13 @@
     "package": "@nifrajs/testing",
     "signature": "export declare function httpToolAdapter<Input, Output>(tool: ToolContract<Input, Output>, baseOptions?: Omit<ToolCallOptions, \"signal\" | \"ledger\">): ToolAdapter;",
     "doc": "/** Exercise the Web adapter while returning the same normalized result shape as direct calls. */"
+  },
+  {
+    "name": "hydrate",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function hydrate(chain: readonly unknown[], props: RenderProps, container: Element): MountedRustRoute;",
+    "doc": "/** Hydrates a single server-rendered Rust layout `chain` inside `container`. */"
   },
   {
     "name": "hydrate",
@@ -24447,6 +26073,13 @@
     "kind": "function",
     "package": "@nifrajs/web-vue",
     "signature": "export declare function hydrate(chain: readonly unknown[], props: RenderProps, container: unknown, options?: HydrationAssuranceOptions): void;"
+  },
+  {
+    "name": "hydrateBloodIslands",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function hydrateBloodIslands(root?: ParentNode, options?: HydrateBloodIslandsOptions): () => void;",
+    "doc": "/**\n * Finds all `<nifra-blood-island>` hosts inside `root`, verifies each host's `data-wasm` URL\n * and `data-props` payload against the security policy, and schedules lazy hydration via\n * `@nifrajs/island-trigger`.\n */"
   },
   {
     "name": "hydrateRustCanvases",
@@ -24699,6 +26332,13 @@
     "package": "@nifrajs/web",
     "signature": "export declare function isAllowedFontUrl(raw: string): boolean;",
     "doc": "/** `true` iff `raw` is an `https://fonts.gstatic.com/…` URL - the only host we'll download from. */"
+  },
+  {
+    "name": "isAllowedWasmUrl",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function isAllowedWasmUrl(rawUrl: string, options?: WasmUrlOptions): boolean;",
+    "doc": "/**\n * Validates that a `.wasm` asset URL is either a safe root-relative path (`/assets/app.wasm`)\n * or an HTTPS URL whose origin is explicitly allowlisted. Blocks `javascript:`, `data:`,\n * `blob:`, protocol-relative URLs (`//evil.com`), control characters, and `..` / `%2e%2e` traversal.\n */"
   },
   {
     "name": "isAuthenticatedRequest",
@@ -25010,6 +26650,13 @@
     "doc": "/** True once a handoff state accepts no further op. */"
   },
   {
+    "name": "isTlaAvailable",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function isTlaAvailable(specifier?: string): Promise<boolean>;",
+    "doc": "/** Check whether the optional `tla` (`aidenybai/tla-ts`) package is resolvable at runtime. */"
+  },
+  {
     "name": "isVerificationAvailable",
     "kind": "function",
     "package": "@nifrajs/coding-agent",
@@ -25084,6 +26731,13 @@
     "package": "@nifrajs/kit",
     "signature": "export declare function jsonResponse(value: unknown, init?: ResponseInit): Response;",
     "doc": "/** `Response.json`, with each `bigint` written as its decimal string, as `jsonText` writes it. */"
+  },
+  {
+    "name": "jsonSchemaToDomain",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function jsonSchemaToDomain(schema: JsonSchema | undefined): DomainType | undefined;",
+    "doc": "/**\n * Lower a JSON Schema node into a `@nifrajs/verify-core` symbolic `DomainType`.\n * Returns `undefined` when the schema uses constructs outside the SMT domain subset\n * (for example arbitrary arrays, unions, or opaque `any`).\n */"
   },
   {
     "name": "jsx",
@@ -25208,6 +26862,13 @@
     "package": "@nifrajs/web",
     "signature": "export declare function loadRouteSlot(runtime: RouteSlotRuntime, name: string, parentPath: string, targetValue: string, signal: AbortSignal): Promise<LoadedRouteSlot>;",
     "doc": "/** Resolve an addressed slot through the current router and its normal authorized route-data path. */"
+  },
+  {
+    "name": "loadWasmBridge",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function loadWasmBridge(root: Element, source: Response | Promise<Response> | BufferSource, docOrOptions?: BridgeDocument | LoadWasmBridgeOptions): Promise<NifraWasmInstance>;",
+    "doc": "/**\n * Instantiates a compiled `@nifrajs/web-rust` WASM module (preferring\n * `WebAssembly.instantiateStreaming`) and wires its `nifra_dom` imports to `createBridge`.\n */"
   },
   {
     "name": "loadWasmBridge",
@@ -25369,6 +27030,20 @@
     "package": "@nifrajs/core",
     "signature": "export declare function matchesAssuranceSelector(route: Pick<ReflectedRoute, \"method\" | \"path\" | \"tool\" | \"capabilities\" | \"classification\" | \"schema\">, selector: AssuranceRouteSelector, definitions?: ReadonlyMap<string, CapabilityDefinition>): boolean;",
     "doc": "/** Test whether a policy selector applies to a reflected route. */"
+  },
+  {
+    "name": "matchesRouteSelector",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function matchesRouteSelector(route: DiscoveredRoute, selector: RouteSelector): boolean;",
+    "doc": "/** Check whether a discovered route matches a framework-agnostic `RouteSelector`. */"
+  },
+  {
+    "name": "matchesRouteSelector",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function matchesRouteSelector(route: DiscoveredRoute, selector: RouteSelector): boolean;",
+    "doc": "/** Check whether a discovered route matches a framework-agnostic `RouteSelector`. */"
   },
   {
     "name": "matchesSingleCopyDeclaration",
@@ -25594,6 +27269,13 @@
   {
     "name": "mountRouter",
     "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function mountRouter(options: MountRouterOptions): () => void;",
+    "doc": "/**\n * Mounts the `@nifrajs/web-rust` client router driven by Nifra's agnostic router store.\n *\n * - First mount calls `hydrate` to reuse SSR DOM in place.\n * - Same-route settles (revalidation, param/search change, live refresh, optimistic submit)\n *   call `update(nextProps)` in place, preserving layouts, focus, and scroll.\n * - Route changes dispose the previous Rust `Owner` scope and mount the new chain.\n */"
+  },
+  {
+    "name": "mountRouter",
+    "kind": "function",
     "package": "@nifrajs/web-preact",
     "signature": "export declare function mountRouter(options: MountRouterOptions): void;",
     "doc": "/**\n * Hydrate a stateful Preact Router. `useSyncExternalStore` (preact/compat) subscribes to the\n * agnostic store and re-renders the matched layout chain on each store change - so client\n * navigations swap routes without a full reload. Preact's compat `useSyncExternalStore` is 2-arg\n * (no `getServerSnapshot`); `router.snapshot` is deterministic, so hydration matches the SSR markup.\n */"
@@ -25742,6 +27424,13 @@
     "package": "@nifrajs/web",
     "signature": "export declare const nextSeq: (last: number, nowMs: number) => number;",
     "doc": "/** The seq a clock reading allows, never at or below `last`. */"
+  },
+  {
+    "name": "nifraPreset",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function nifraPreset(options?: NifraPresetOptions): VerifyPreset;",
+    "doc": "/**\n * Create a `@nifrajs/verify-core` `VerifyPreset` configured for Nifra apps:\n * - directive: `\"use nifra-verified\"`\n * - server-only packages: `NIFRA_SERVER_ONLY_PACKAGES`\n * - route discovery via `@nifrajs/core/reflection` (`reflectRoutes`)\n * - subject hash binding to L3 `nifra.manifest.json` when present\n */"
   },
   {
     "name": "nifraScriptHashes",
@@ -26026,6 +27715,12 @@
     "package": "@nifrajs/web",
     "signature": "export declare function ownComponentPortal(source: Element, target: Element, cleanup: () => void | Promise<void>): () => Promise<void>;",
     "doc": "/** Native portal actions register cleanup with the island that owns their target. */"
+  },
+  {
+    "name": "packHeader",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function packHeader(arg0: number, op: number): number;"
   },
   {
     "name": "packHeader",
@@ -26367,6 +28062,32 @@
     "doc": "/**\n * Parse a `postgres://` (or `postgresql://`) URL. Only the host, port, user, password, database and\n * `sslmode` are read - any other parameter (`options=-c ...` included) is ignored, so a URL cannot\n * switch off the read-only session settings.\n */"
   },
   {
+    "name": "parseProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function parseProofCertificate(content: string, source?: string): ProofCertificate;",
+    "doc": "/** Parse and hash-verify a serialized Proof Certificate. */"
+  },
+  {
+    "name": "parseProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function parseProofCertificate(content: string, source?: string): ProofCertificate;",
+    "doc": "/** Parse and hash-verify a serialized Proof Certificate. */"
+  },
+  {
+    "name": "parseProofCertificateSignature",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function parseProofCertificateSignature(content: string, source?: string): ProofCertificateSignature;"
+  },
+  {
+    "name": "parseProofCertificateSignature",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function parseProofCertificateSignature(content: string, source?: string): ProofCertificateSignature;"
+  },
+  {
     "name": "parseReplayFile",
     "kind": "function",
     "package": "@nifrajs/core",
@@ -26494,6 +28215,20 @@
     "package": "@nifrajs/agent-protocol",
     "signature": "export declare function parseTransportContentLength(value: string | null): number | undefined;",
     "doc": "/** Parse a decimal Content-Length without allowing malformed or unsafe values to pass as a size. */"
+  },
+  {
+    "name": "parseZ3Model",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function parseZ3Model(output: string, symbolToPath?: ReadonlyMap<string, string>): Readonly<Record<string, string | number | boolean>>;",
+    "doc": "/** Parse a Z3 `(get-model)` response into a flat key -> primitive map. */"
+  },
+  {
+    "name": "parseZ3Model",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function parseZ3Model(output: string, symbolToPath?: ReadonlyMap<string, string>): Readonly<Record<string, string | number | boolean>>;",
+    "doc": "/** Parse a Z3 `(get-model)` response into a flat key -> primitive map. */"
   },
   {
     "name": "parseZoneConfig",
@@ -26923,6 +28658,13 @@
   {
     "name": "raw",
     "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function raw(html: string): SafeHtml;",
+    "doc": "/** Marks a trusted, pre-escaped HTML string (for example output from `crates/nifra-ui-ssr`). */"
+  },
+  {
+    "name": "raw",
+    "kind": "function",
     "package": "@nifrajs/web-rust",
     "signature": "export declare function raw(html: string): SafeHtml;",
     "doc": "/** Marks a trusted, pre-escaped HTML string (for example output from `crates/nifra-ui-ssr`). */"
@@ -27049,6 +28791,20 @@
     "package": "@nifrajs/agent-protocol",
     "signature": "export declare function readBoundedTransportBytes(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<BoundedTransportRead>;",
     "doc": "/** Read a Web stream under one byte cap, canceling the source as soon as the cap is exceeded. */"
+  },
+  {
+    "name": "readCachedProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function readCachedProof(cwd: string, cacheKey: string): Promise<DischargedObligation | undefined>;",
+    "doc": "/**\n * Read and integrity-check a cached proved obligation from `.nifra/proof-cache/<cacheKey>.json`.\n * Returns `undefined` on cache miss, tampering, or non-proved status.\n */"
+  },
+  {
+    "name": "readCachedProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function readCachedProof(cwd: string, cacheKey: string): Promise<DischargedObligation | undefined>;",
+    "doc": "/**\n * Read and integrity-check a cached proved obligation from `.nifra/proof-cache/<cacheKey>.json`.\n * Returns `undefined` on cache miss, tampering, or non-proved status.\n */"
   },
   {
     "name": "readCausalityHeaders",
@@ -27730,6 +29486,18 @@
     "doc": "/**\n * Resolve only explicitly annotated static boundaries with a request-free build context. Dynamic\n * and intercepting boundaries remain unresolved. Values are cached by boundary object identity in\n * the supplied in-memory cache, so a worker instance does not repeat a build-safe computation per\n * request. A rejected static load becomes that slot's error state; it never fabricates shared data.\n */"
   },
   {
+    "name": "resolveZ3Binary",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function resolveZ3Binary(explicit?: string): string | undefined;"
+  },
+  {
+    "name": "resolveZ3Binary",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function resolveZ3Binary(explicit?: string): string | undefined;"
+  },
+  {
     "name": "resource",
     "kind": "function",
     "package": "@nifrajs/web",
@@ -28194,6 +29962,20 @@
     "signature": "export declare function runWorkGraph(cwd: string, options?: WorkGraphOptions & {\n    readonly json?: boolean;\n}): Promise<boolean>;"
   },
   {
+    "name": "runZ3",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function runZ3(smt2Body: string, options?: SmtRunOptions, symbolToPath?: ReadonlyMap<string, string>): Promise<SmtRunResult>;",
+    "doc": "/** Execute an SMT-LIB2 script in Z3 with deterministic options. */"
+  },
+  {
+    "name": "runZ3",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function runZ3(smt2Body: string, options?: SmtRunOptions, symbolToPath?: ReadonlyMap<string, string>): Promise<SmtRunResult>;",
+    "doc": "/** Execute an SMT-LIB2 script in Z3 with deterministic options. */"
+  },
+  {
     "name": "runtimeAdapterCertificationProfile",
     "kind": "function",
     "package": "@nifrajs/testing",
@@ -28289,6 +30071,20 @@
     "package": "@nifrajs/web",
     "signature": "export declare function scheduleTrigger(strategy: IslandStrategy, run: () => void, options?: TriggerOptions): () => void;",
     "doc": "/**\n * Schedule an island trigger and return a disposer. Every successful trigger is one-shot: a late\n * media/visibility/idle event cannot run an enhancer twice. Invalid media strategies remain inert,\n * which keeps malformed untrusted HTML fail-closed while leaving its server-rendered content usable.\n */"
+  },
+  {
+    "name": "schemaToBlood",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function schemaToBlood(name: string, input: BloodSchemaInput): string;",
+    "doc": "/** Generates a Blood `@derive(std.Json, Eq)` struct/enum/type definition for a single schema. */"
+  },
+  {
+    "name": "schemaToDomainRecord",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function schemaToDomainRecord(schema: JsonSchema | undefined): Readonly<Record<string, DomainType>> | undefined;",
+    "doc": "/**\n * Lower an object JSON Schema into a named `Record<string, DomainType>` suitable for\n * `definePolicyProof({ domain })` or `defineContractProof({ input })`.\n */"
   },
   {
     "name": "schemaToRust",
@@ -28422,6 +30218,30 @@
     "package": "@nifrajs/core",
     "signature": "export declare function serializeProjectEvidence(snapshot: ProjectEvidenceSnapshot): string;",
     "doc": "/** Stable JSON for logs, MCP, generated artifacts, and snapshot tests. */"
+  },
+  {
+    "name": "serializeProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function serializeProofCertificate(cert: ProofCertificate): string;"
+  },
+  {
+    "name": "serializeProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function serializeProofCertificate(cert: ProofCertificate): string;"
+  },
+  {
+    "name": "serializeProofCertificateSignature",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function serializeProofCertificateSignature(signature: ProofCertificateSignature): string;"
+  },
+  {
+    "name": "serializeProofCertificateSignature",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function serializeProofCertificateSignature(signature: ProofCertificateSignature): string;"
   },
   {
     "name": "serializeResponse",
@@ -28710,6 +30530,18 @@
     "doc": "/** SHA-256 of UTF-8 text or a stable copy of bytes, as lowercase hex. Collision-resistant so a digest cannot be forged from content. */"
   },
   {
+    "name": "sha256Hex",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function sha256Hex(content: string): string;"
+  },
+  {
+    "name": "sha256Hex",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function sha256Hex(content: string): string;"
+  },
+  {
     "name": "sha256HexOf",
     "kind": "function",
     "package": "@nifrajs/coding-agent",
@@ -28801,6 +30633,18 @@
     "doc": "/** Sign without handling private keys: the operator-supplied signer may call KMS/HSM/local WebCrypto. */"
   },
   {
+    "name": "signProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function signProofCertificate(cert: ProofCertificate, signer: ProofCertificateSigner): Promise<ProofCertificateSignature>;"
+  },
+  {
+    "name": "signProofCertificate",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function signProofCertificate(cert: ProofCertificate, signer: ProofCertificateSigner): Promise<ProofCertificateSignature>;"
+  },
+  {
     "name": "signValue",
     "kind": "function",
     "package": "@nifrajs/core",
@@ -28862,6 +30706,20 @@
     "package": "@nifrajs/core",
     "signature": "export declare function sitemap(entries: readonly SitemapEntry[], options?: SitemapOptions): string;",
     "doc": "/** Build a `<urlset>` sitemap XML document from `entries`. Throws on out-of-spec input (dev-time data). */"
+  },
+  {
+    "name": "slicePureDecisionCore",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function slicePureDecisionCore(fnSource: string): PureSliceResult;",
+    "doc": "/**\n * Extract the pure decision region from a TypeScript function source string.\n */"
+  },
+  {
+    "name": "slot",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function slot(name: string, content: RustRenderResult): NamedSlot;",
+    "doc": "/** Marks a named `x-nifra-swap` slot inside a component render result. */"
   },
   {
     "name": "slot",
@@ -29331,6 +31189,13 @@
     "kind": "function",
     "package": "@nifrajs/web",
     "signature": "export declare function syncRouteSlotStore(store: RouteSlotStore, parentPath: string, name: string, target: string | undefined, error: string | undefined, pending: boolean): string;"
+  },
+  {
+    "name": "synthesizeRepresentativeInputs",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function synthesizeRepresentativeInputs(schema: JsonSchema | undefined, limit?: number): readonly unknown[];",
+    "doc": "/**\n * Deterministically synthesize a small, bounded set of valid representative inputs from a\n * JSON Schema for bounded model checking (`definePredictiveProof` / `defineStateMachine`).\n */"
   },
   {
     "name": "systemClock",
@@ -30400,6 +32265,20 @@
     "doc": "/** Read the current {@link Formatter} (`{ locale, t, get, n, d }`). Throws if no `<I18nProvider>` is above. */"
   },
   {
+    "name": "v",
+    "kind": "const",
+    "package": "@nifrajs/verify",
+    "signature": "export declare const v: {\n    readonly bool: () => DomainType;\n    readonly int: (bounds?: {\n        readonly min?: number;\n        readonly max?: number;\n    }) => DomainType;\n    readonly real: (bounds?: {\n        readonly min?: number;\n        readonly max?: number;\n    }) => DomainType;\n    readonly string: (opts?: {\n        readonly nonEmpty?: boolean;\n    }) => DomainType;\n    readonly enum: <const T extends readonly [string, ...string[]]>(...values: T) => DomainType;\n    readonly object: (fields: Readonly<Record<string, DomainType>>) => DomainType;\n};",
+    "doc": "/** Ergonomic builders for symbolic verification domains. */"
+  },
+  {
+    "name": "v",
+    "kind": "const",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare const v: {\n    readonly bool: () => DomainType;\n    readonly int: (bounds?: {\n        readonly min?: number;\n        readonly max?: number;\n    }) => DomainType;\n    readonly real: (bounds?: {\n        readonly min?: number;\n        readonly max?: number;\n    }) => DomainType;\n    readonly string: (opts?: {\n        readonly nonEmpty?: boolean;\n    }) => DomainType;\n    readonly enum: <const T extends readonly [string, ...string[]]>(...values: T) => DomainType;\n    readonly object: (fields: Readonly<Record<string, DomainType>>) => DomainType;\n};",
+    "doc": "/** Ergonomic builders for symbolic verification domains. */"
+  },
+  {
     "name": "validCapabilityId",
     "kind": "function",
     "package": "@nifrajs/core",
@@ -30454,6 +32333,13 @@
     "package": "@nifrajs/coding-agent",
     "signature": "export declare function validateExtensionModule(path: string): Promise<void>;",
     "doc": "/** Parse an extension without activating it. This is a fast syntax gate before staging. */"
+  },
+  {
+    "name": "validatePropsPayload",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function validatePropsPayload(input: unknown, options?: PropsValidationOptions): PropsValidationResult;",
+    "doc": "/**\n * Parses (if string) and validates a JSON props payload before crossing into Blood/WASM memory.\n */"
   },
   {
     "name": "validateRulePacks",
@@ -30524,10 +32410,36 @@
     "doc": "/** Recompute the portable evidence hash. Consumers should verify before trusting a stored report. */"
   },
   {
+    "name": "verifyContractProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyContractProof(proof: ContractProofDefinition, options?: SmtRunOptions): Promise<ProofRunReport>;",
+    "doc": "/** Verify all postconditions of a `ContractProofDefinition` using Z3. */"
+  },
+  {
+    "name": "verifyContractProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyContractProof(proof: ContractProofDefinition, options?: SmtRunOptions): Promise<ProofRunReport>;",
+    "doc": "/** Verify all postconditions of a `ContractProofDefinition` using Z3. */"
+  },
+  {
     "name": "verifyCsrfToken",
     "kind": "function",
     "package": "@nifrajs/middleware",
     "signature": "export declare function verifyCsrfToken(token: string, secret: CsrfSecret): Promise<boolean>;"
+  },
+  {
+    "name": "verifyDiagnostic",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyDiagnostic(input: VerifyDiagnostic): VerifyDiagnostic;"
+  },
+  {
+    "name": "verifyDiagnostic",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyDiagnostic(input: VerifyDiagnostic): VerifyDiagnostic;"
   },
   {
     "name": "verifyDownloadUrl",
@@ -30535,6 +32447,20 @@
     "package": "@nifrajs/uploads",
     "signature": "export declare function verifyDownloadUrl(url: string, secret: string, options?: {\n    readonly now?: number;\n}): Promise<boolean>;",
     "doc": "/** Verify a URL produced by {@link signDownloadUrl}: signature (constant-time) + not expired. */"
+  },
+  {
+    "name": "verifyEquivalenceProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyEquivalenceProof(proof: EquivalenceProofDefinition, options?: SmtRunOptions): Promise<ProofRunReport>;",
+    "doc": "/**\n * Discharge a differential equivalence proof via Z3 SMT:\n * asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for every input inside the declared domain, and says nothing outside it.\n */"
+  },
+  {
+    "name": "verifyEquivalenceProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyEquivalenceProof(proof: EquivalenceProofDefinition, options?: SmtRunOptions): Promise<ProofRunReport>;",
+    "doc": "/**\n * Discharge a differential equivalence proof via Z3 SMT:\n * asserts `(not (= before(args) after(args)))`; `unsat` proves equivalence for every input inside the declared domain, and says nothing outside it.\n */"
   },
   {
     "name": "verifyJwt",
@@ -30548,6 +32474,95 @@
     "package": "@nifrajs/core",
     "signature": "export declare function verifyNifraManifestSignature(manifest: NifraManifest, signature: NifraManifestSignature, publicKey: CryptoKey): Promise<boolean>;",
     "doc": "/** Verify the hash first, then the detached Ed25519 signature. Malformed/tampered input returns false. */"
+  },
+  {
+    "name": "verifyPolicyProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyPolicyProof(proof: PolicyProofDefinition, options?: SmtRunOptions): Promise<ProofRunReport>;",
+    "doc": "/** Verify all invariants of a `PolicyProofDefinition` using Z3. */"
+  },
+  {
+    "name": "verifyPolicyProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyPolicyProof(proof: PolicyProofDefinition, options?: SmtRunOptions): Promise<ProofRunReport>;",
+    "doc": "/** Verify all invariants of a `PolicyProofDefinition` using Z3. */"
+  },
+  {
+    "name": "verifyPredictiveCapability",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyPredictiveCapability<State, Input, Output>(spec: PredictiveProofDefinition<State, Input, Output>, options?: PredictiveCheckOptions): ProofRunReport;",
+    "doc": "/** Exhaustively verify predictive UI convergence, rollback, and invariant preservation. */"
+  },
+  {
+    "name": "verifyPredictiveCapability",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyPredictiveCapability<State, Input, Output>(spec: PredictiveProofDefinition<State, Input, Output>, options?: PredictiveCheckOptions): ProofRunReport;",
+    "doc": "/** Exhaustively verify predictive UI convergence, rollback, and invariant preservation. */"
+  },
+  {
+    "name": "verifyProject",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyProject(options: VerifyProjectOptions): Promise<VerifyProjectResult>;",
+    "doc": "/** Run the full formal verification pipeline on any TypeScript project. */"
+  },
+  {
+    "name": "verifyProject",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyProject(options: VerifyProjectOptions): Promise<VerifyProjectResult>;",
+    "doc": "/** Run the full formal verification pipeline on any TypeScript project. */"
+  },
+  {
+    "name": "verifyProofCertificateSignature",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyProofCertificateSignature(cert: ProofCertificate, signature: ProofCertificateSignature, publicKey: CryptoKey): Promise<boolean>;"
+  },
+  {
+    "name": "verifyProofCertificateSignature",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyProofCertificateSignature(cert: ProofCertificate, signature: ProofCertificateSignature, publicKey: CryptoKey): Promise<boolean>;"
+  },
+  {
+    "name": "verifySaga",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifySaga<TState>(proof: SagaProofDefinition<TState>, options?: SagaCheckOptions): ProofRunReport;",
+    "doc": "/** Exhaustively verify a durable saga under crashes, retries, and compensations. */"
+  },
+  {
+    "name": "verifySaga",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifySaga<TState>(proof: SagaProofDefinition<TState>, options?: SagaCheckOptions): ProofRunReport;",
+    "doc": "/** Exhaustively verify a durable saga under crashes, retries, and compensations. */"
+  },
+  {
+    "name": "verifyStateMachine",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyStateMachine<State, Event extends string>(machine: StateMachineDefinition<State, Event>, options?: StateMachineCheckOptions): ProofRunReport;",
+    "doc": "/** Exhaustively explore a finite state machine via BFS and discharge safety, identity, and liveness obligations. */"
+  },
+  {
+    "name": "verifyStateMachine",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function verifyStateMachine<State, Event extends string>(machine: StateMachineDefinition<State, Event>, options?: StateMachineCheckOptions): ProofRunReport;",
+    "doc": "/** Exhaustively explore a finite state machine via BFS and discharge safety, identity, and liveness obligations. */"
+  },
+  {
+    "name": "verifyTlaModel",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function verifyTlaModel(proof: TlaModelProofDefinition, options?: TlaVerifyOptions): Promise<TlaProofRunReport>;",
+    "doc": "/**\n * Discharge a `TlaModelProofDefinition` in-memory using the optional `tla` package.\n * Guarantees deterministic single-worker execution, strict resource caps, and serialized\n * access to `tla.check()`.\n */"
   },
   {
     "name": "verifyWebhook",
@@ -30790,6 +32805,20 @@
     "package": "nifra",
     "signature": "export declare function writableResponse(response: Response, request?: Request): Response;",
     "doc": "/** Reuse a response only when the current request can safely change its headers. */"
+  },
+  {
+    "name": "writeCachedProof",
+    "kind": "function",
+    "package": "@nifrajs/verify",
+    "signature": "export declare function writeCachedProof(cwd: string, cacheKey: string, obligation: DischargedObligation): Promise<boolean>;",
+    "doc": "/**\n * Persist a `status: \"proved\"` obligation to `.nifra/proof-cache/<cacheKey>.json`.\n * Silently ignores non-proved obligations and read-only filesystem errors.\n */"
+  },
+  {
+    "name": "writeCachedProof",
+    "kind": "function",
+    "package": "@nifrajs/verify-core",
+    "signature": "export declare function writeCachedProof(cwd: string, cacheKey: string, obligation: DischargedObligation): Promise<boolean>;",
+    "doc": "/**\n * Persist a `status: \"proved\"` obligation to `.nifra/proof-cache/<cacheKey>.json`.\n * Silently ignores non-proved obligations and read-only filesystem errors.\n */"
   },
   {
     "name": "writeDevFiles",
