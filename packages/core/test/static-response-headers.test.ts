@@ -543,3 +543,17 @@ describe("response header views", () => {
     ])
   })
 })
+
+test("an undefined c.set value leaves the declared header in place", async () => {
+  const app = server()
+    .responseHeaders(DECLARED)
+    .get("/unset", (c) => {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the value an untyped handler can write is the case under test.
+      c.set.headers["x-frame-options"] = undefined as unknown as string
+      c.set.headers["x-own"] = "1"
+      return { ok: true }
+    })
+  const response = await app.fetch(new Request("http://localhost/unset"))
+  expect(response.headers.get("x-frame-options")).toBe("DENY")
+  expect(response.headers.get("x-own")).toBe("1")
+})
