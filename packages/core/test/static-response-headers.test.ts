@@ -548,8 +548,8 @@ test("an undefined c.set value leaves the declared header in place", async () =>
   const app = server()
     .responseHeaders(DECLARED)
     .get("/unset", (c) => {
-      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the value an untyped handler can write is the case under test.
-      c.set.headers["x-frame-options"] = undefined as unknown as string
+      // An untyped handler can write `undefined`, which the record type does not allow.
+      Object.assign(c.set.headers, { "x-frame-options": undefined })
       c.set.headers["x-own"] = "1"
       return { ok: true }
     })
@@ -583,4 +583,34 @@ test("a body hook over c.set and declared headers sees the text and keeps all of
     "x-own": "1",
     "x-seen": "1",
   })
+})
+
+test("c.set headers are read once, before the result is serialized", async () => {
+  let reads = 0
+  const handler = (c: { set: { headers: Record<string, string> } }) => {
+    Object.defineProperty(c.set.headers, "x-read", {
+      enumerable: true,
+      get: () => String(++reads),
+    })
+    c.set.headers["x-own"] = "before"
+    return {
+      toJSON() {
+        c.set.headers["x-own"] = "after"
+        return { ok: true }
+      },
+    }
+  }
+  const plain = server().responseHeaders(DECLARED).get("/", handler)
+  const hooked = server()
+    .responseHeaders(DECLARED)
+    .use(responseObserver())
+    .onResponseBody(() => undefined)
+    .get("/", handler)
+  for (const app of [plain, hooked]) {
+    reads = 0
+    const response = await app.fetch(new Request("http://localhost/"))
+    expect(response.headers.get("x-own")).toBe("before")
+    expect(response.headers.get("x-read")).toBe("1")
+    expect(await response.json()).toEqual({ ok: true })
+  }
 })
