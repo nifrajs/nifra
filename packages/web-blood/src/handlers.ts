@@ -36,13 +36,14 @@ interface Guest {
   readonly free: GuestFunction
 }
 
-const PREFIX = "@nifrajs/web-blood/handlers:"
 const INITIAL_REPLY_BYTES = 4096
 
 function byteLimit(value: number | undefined, fallback: number, name: string): number {
   if (value === undefined) return fallback
   if (!Number.isSafeInteger(value) || value <= 0 || value > 0x7fff_ffff) {
-    throw new RangeError(`${PREFIX} ${name} must be a positive integer below 2 GiB`)
+    throw new RangeError(
+      `@nifrajs/web-blood/handlers: ${name} must be a positive integer below 2 GiB`,
+    )
   }
   return value
 }
@@ -56,7 +57,7 @@ function instantiate(module: WebAssembly.Module): Guest {
     typeof free !== "function"
   ) {
     throw new Error(
-      `${PREFIX} the module must export \`memory\`, \`blood_alloc\` and \`blood_free\`; build it with \`--emit cdylib\``,
+      `@nifrajs/web-blood/handlers: the module must export \`memory\`, \`blood_alloc\` and \`blood_free\`; build it with \`--emit cdylib\``,
     )
   }
   if (typeof ctors === "function") ctors()
@@ -85,7 +86,9 @@ export async function loadBloodHandlers(
   const imports = WebAssembly.Module.imports(module)
   if (imports.length > 0) {
     const names = imports.map((entry) => `${entry.module}.${entry.name}`).join(", ")
-    throw new Error(`${PREFIX} a server handler module may not import from the host (${names})`)
+    throw new Error(
+      `@nifrajs/web-blood/handlers: a server handler module may not import from the host (${names})`,
+    )
   }
 
   let live: Guest | undefined = instantiate(module)
@@ -112,7 +115,7 @@ export async function loadBloodHandlers(
     } catch (cause) {
       // A trap unwinds nothing inside the guest, so its stack and heap cannot be trusted again.
       live = undefined
-      throw new Error(`${PREFIX} "${name}" trapped`, { cause })
+      throw new Error(`@nifrajs/web-blood/handlers: "${name}" trapped`, { cause })
     }
   }
 
@@ -120,7 +123,7 @@ export async function loadBloodHandlers(
     const found = live?.exports[name] ?? instantiate(module).exports[name]
     if (typeof found !== "function" || found.length !== 4) {
       throw new Error(
-        `${PREFIX} no handler "${name}"; export it as \`(input: [u8], mut out: [u8]) -> i32\``,
+        `@nifrajs/web-blood/handlers: no handler "${name}"; export it as \`(input: [u8], mut out: [u8]) -> i32\``,
       )
     }
     let capacity = Math.min(INITIAL_REPLY_BYTES, maxOutput)
@@ -140,8 +143,8 @@ export async function loadBloodHandlers(
         throw Response.json({ ok: false, error: "rejected" }, { status })
       throw new Error(
         result.length > maxOutput
-          ? `${PREFIX} "${name}" replied with ${result.length} bytes, over maxOutputBytes (${maxOutput})`
-          : `${PREFIX} "${name}" returned ${result.length}`,
+          ? `@nifrajs/web-blood/handlers: "${name}" replied with ${result.length} bytes, over maxOutputBytes (${maxOutput})`
+          : `@nifrajs/web-blood/handlers: "${name}" returned ${result.length}`,
       )
     }
   }
@@ -155,7 +158,8 @@ export async function loadBloodHandlers(
       const run = bytes(name)
       return (input) => {
         const text = JSON.stringify(input)
-        if (text === undefined) throw new TypeError(`${PREFIX} "${name}" needs a JSON input`)
+        if (text === undefined)
+          throw new TypeError(`@nifrajs/web-blood/handlers: "${name}" needs a JSON input`)
         // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the caller declares the reply type; `json` documents that it is unchecked
         return JSON.parse(decoder.decode(run(encoder.encode(text)))) as O
       }
