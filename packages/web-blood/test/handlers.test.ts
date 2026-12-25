@@ -135,6 +135,25 @@ describe("Blood server handlers", () => {
     expect(() => handlers.bytes("broken")(new Uint8Array())).toThrow('"broken" returned -1')
   })
 
+  test("a reply that is not UTF-8 JSON carries the handlers prefix", async () => {
+    guest({
+      partial: reply("{"),
+      binary: (_input, out) => {
+        out.set([0xff])
+        return 1
+      },
+    })
+    const handlers = await load()
+    for (const name of ["partial", "binary"]) {
+      const thrown = rejection(() => handlers.json<object, unknown>(name)({}))
+      expect(thrown).toHaveProperty(
+        "message",
+        `@nifrajs/web-blood/handlers: "${name}" replied with invalid JSON`,
+      )
+      expect(thrown).toHaveProperty("cause")
+    }
+  })
+
   test("replaces the instance after a trap", async () => {
     const log = guest({
       echo,

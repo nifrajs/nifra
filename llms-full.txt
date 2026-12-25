@@ -18907,6 +18907,12 @@ import
 Declared with `extern service`; needs
 `ld_flags: ["--allow-undefined"]`.
 
+import
+
+`env.nifra_save(ptr, len)`, `env.nifra_load(ptr, len)`
+
+Keep bytes between events. Load returns their length and writes only if they fit.
+
 export
 
 `nifra_init_props(json: [u8])`
@@ -18921,12 +18927,20 @@ A non-zero result prevents the default action.
 
 export
 
+`on_str_evt(event, handler, ptr, len) -> i32`
+
+Receives the value of an input or change event.
+
+export
+
 `blood_alloc`, `blood_free`
 
 Emitted by Blood; the loader places strings with them.
 
-Blood has no mutable globals, so an island keeps its state in what it binds, such as handler
-ids. A Blood island cannot handle input or change events: the loader throws on one.
+Input and change events arrive at `on_str_evt` with the field's value. Blood has
+no mutable globals, so an island saves what it needs between events with
+`env.nifra_save` and reads it back with `env.nifra_load`.
+`examples/web-blood-search` does both.
 
 #### Blood safety controls
 

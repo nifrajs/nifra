@@ -160,8 +160,15 @@ export async function loadBloodHandlers(
         const text = JSON.stringify(input)
         if (text === undefined)
           throw new TypeError(`@nifrajs/web-blood/handlers: "${name}" needs a JSON input`)
-        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the caller declares the reply type; `json` documents that it is unchecked
-        return JSON.parse(decoder.decode(run(encoder.encode(text)))) as O
+        const reply = run(encoder.encode(text))
+        try {
+          // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the caller declares the reply type; `json` documents that it is unchecked
+          return JSON.parse(decoder.decode(reply)) as O
+        } catch (cause) {
+          throw new Error(`@nifrajs/web-blood/handlers: "${name}" replied with invalid JSON`, {
+            cause,
+          })
+        }
       }
     },
   }

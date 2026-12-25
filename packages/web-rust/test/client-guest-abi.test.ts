@@ -133,6 +133,42 @@ describe("guests with no buffer or state of their own", () => {
   })
 })
 
+describe("a guest that fails while starting", () => {
+  test("leaves no listener on the root", async () => {
+    const memory = new WebAssembly.Memory({ initial: 1 })
+    const live = new Set<unknown>()
+    const target = testCast<Element>({
+      addEventListener: (_: string, fn: unknown) => live.add(fn),
+      removeEventListener: (_: string, fn: unknown) => live.delete(fn),
+    })
+    let imports: WebAssembly.Imports = {}
+    let bound = 0
+    const nifra_start = () => {
+      // Node 1 is the root; bind `input` (1) to handler 7.
+      new Uint32Array(memory.buffer).set([(1 << 5) | 22, (1 << 24) | 7])
+      testCast<(...args: number[]) => void>(imports.env?.nifra_flush)(0, 2, 0, 0)
+      bound = live.size
+      testCast<(ptr: number, len: number) => void>(imports.env?.nifra_save)(0, 1_000_000)
+    }
+    spies.push(
+      spyOn(WebAssembly, "compile").mockResolvedValue(testCast<WebAssembly.Module>({})),
+      spyOn(WebAssembly, "instantiate").mockImplementation(
+        testCast<typeof WebAssembly.instantiate>((_: unknown, given: WebAssembly.Imports) => {
+          imports = given
+          return Promise.resolve({ exports: { memory, nifra_start } })
+        }),
+      ),
+    )
+    await expect(
+      loadWasmBridge(target, new ArrayBuffer(0), {
+        doc: testCast({ createElement: () => ({}) }),
+      }),
+    ).rejects.toThrow("exceeds maxPropsBytes")
+    expect(bound).toBe(1)
+    expect(live.size).toBe(0)
+  })
+})
+
 describe("string events", () => {
   /** Binds `input` on the root, types into it, and returns what `on_str_evt` was called with. */
   async function typed(exports: Record<string, unknown>): Promise<unknown[]> {

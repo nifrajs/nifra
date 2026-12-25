@@ -125,6 +125,9 @@ pub fn on_evt(_event: u32, _handler: u32, _key: u32, _mods: u32) -> i32 needs { 
             let thanks: str = "Thanks, ${state.email}"
             buf.set_text(SLOT_MESSAGE, thanks)
             buf.set_value(SLOT_EMAIL, "")
+            // Setting a value fires no input event, so the kept copy is cleared here.
+            state.email = ""
+            nifra_ui.save_state(std.json.encode(state))
         } else {
             buf.set_text(SLOT_MESSAGE, "Enter a valid email")
         }

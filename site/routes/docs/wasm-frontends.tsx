@@ -233,6 +233,13 @@ export default function WasmFrontends() {
             </td>
           </tr>
           <tr>
+            <td>import</td>
+            <td>
+              <code>env.nifra_save(ptr, len)</code>, <code>env.nifra_load(ptr, len)</code>
+            </td>
+            <td>Keep bytes between events. Load returns their length and writes only if they fit.</td>
+          </tr>
+          <tr>
             <td>export</td>
             <td>
               <code>nifra_init_props(json: [u8])</code>
@@ -249,6 +256,13 @@ export default function WasmFrontends() {
           <tr>
             <td>export</td>
             <td>
+              <code>on_str_evt(event, handler, ptr, len) -&gt; i32</code>
+            </td>
+            <td>Receives the value of an input or change event.</td>
+          </tr>
+          <tr>
+            <td>export</td>
+            <td>
               <code>blood_alloc</code>, <code>blood_free</code>
             </td>
             <td>Emitted by Blood; the loader places strings with them.</td>
@@ -256,8 +270,10 @@ export default function WasmFrontends() {
         </tbody>
       </table>
       <p>
-        Blood has no mutable globals, so an island keeps its state in what it binds, such as handler
-        ids. A Blood island cannot handle input or change events: the loader throws on one.
+        Input and change events arrive at <code>on_str_evt</code> with the field&apos;s value. Blood has
+        no mutable globals, so an island saves what it needs between events with{" "}
+        <code>env.nifra_save</code> and reads it back with <code>env.nifra_load</code>.{" "}
+        <code>examples/web-blood-search</code> does both.
       </p>
 
       <h3>Blood safety controls</h3>

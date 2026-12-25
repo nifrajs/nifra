@@ -432,24 +432,30 @@ export async function loadWasmBridge(
 
   bridge = createBridge(root, exported, wasmExports, doc)
 
-  if (encodedProps !== undefined && typeof initPropsFn === "function") {
-    const ptr = wasmExports.scratch_ptr(encodedProps.length)
-    if (
-      !Number.isInteger(ptr) ||
-      ptr < 0 ||
-      ptr + encodedProps.length > exported.buffer.byteLength
-    ) {
-      throw new RangeError(
-        `@nifrajs/web-rust: scratch_ptr(${encodedProps.length}) returned out-of-bounds offset ${ptr} (memory size ${exported.buffer.byteLength})`,
-      )
+  // The caller gets no disposer from a failed load, so listeners the guest bound are removed here.
+  try {
+    if (encodedProps !== undefined && typeof initPropsFn === "function") {
+      const ptr = wasmExports.scratch_ptr(encodedProps.length)
+      if (
+        !Number.isInteger(ptr) ||
+        ptr < 0 ||
+        ptr + encodedProps.length > exported.buffer.byteLength
+      ) {
+        throw new RangeError(
+          `@nifrajs/web-rust: scratch_ptr(${encodedProps.length}) returned out-of-bounds offset ${ptr} (memory size ${exported.buffer.byteLength})`,
+        )
+      }
+      new Uint8Array(exported.buffer, ptr, encodedProps.length).set(encodedProps)
+      Reflect.apply(initPropsFn, undefined, [ptr, encodedProps.length])
     }
-    new Uint8Array(exported.buffer, ptr, encodedProps.length).set(encodedProps)
-    Reflect.apply(initPropsFn, undefined, [ptr, encodedProps.length])
-  }
 
-  const start = rawExports.nifra_start
-  if (typeof start === "function") {
-    Reflect.apply(start, undefined, [])
+    const start = rawExports.nifra_start
+    if (typeof start === "function") {
+      Reflect.apply(start, undefined, [])
+    }
+  } catch (cause) {
+    bridge.dispose()
+    throw cause
   }
 
   return {
