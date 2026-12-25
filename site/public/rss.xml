@@ -6,7 +6,217 @@
     <atom:link href="https://nifra.dev/rss.xml" rel="self" type="application/rss+xml"/>
     <description>Engineering notes from building nifra.</description>
     <language>en</language>
-    <lastBuildDate>Wed, 30 Sep 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Wed, 23 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Nifra 5.21.0</title>
+      <link>https://nifra.dev/blog/releases/v5-21-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-21-0</guid>
+      <pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Add L5 formal verification on @nifrajs/verify-core: @nifrajs/verify, nifra verify, route binding, proof certificates for a project and zero-code auto-extraction.</description>
+    </item>
+    <item>
+      <title>Nifra 5.20.0</title>
+      <link>https://nifra.dev/blog/releases/v5-20-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-20-0</guid>
+      <pubDate>Sun, 20 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Add nifra browse and the nifra_browse MCP tool: build the app, serve it on a loopback port, run goto/tap/fill/press/expect steps in a real browser and report the page, browser errors and server...</description>
+    </item>
+    <item>
+      <title>Nifra 5.19.0</title>
+      <link>https://nifra.dev/blog/releases/v5-19-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-19-0</guid>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Preload the initial route's eager JavaScript dependencies and share equivalent JSON refreshes.</description>
+    </item>
+    <item>
+      <title>Nifra 5.18.1</title>
+      <link>https://nifra.dev/blog/releases/v5-18-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-18-1</guid>
+      <pubDate>Sat, 05 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Keep ready API responses, cache hits, and page setup synchronous through more of their request paths.</description>
+    </item>
+    <item>
+      <title>Nifra 5.18.0</title>
+      <link>https://nifra.dev/blog/releases/v5-18-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-18-0</guid>
+      <pubDate>Fri, 04 Dec 2026 00:00:00 GMT</pubDate>
+      <description>FileStorage.get now buffers at most 16 MiB per object and 16 MiB per metadata file, and throws a RangeError above either limit.</description>
+    </item>
+    <item>
+      <title>Nifra 5.17.0</title>
+      <link>https://nifra.dev/blog/releases/v5-17-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-17-0</guid>
+      <pubDate>Sat, 21 Nov 2026 00:00:00 GMT</pubDate>
+      <description>compression({ inlineMax }) gzips a buffered body of up to that many bytes on the calling thread.</description>
+    </item>
+    <item>
+      <title>Nifra 5.16.0</title>
+      <link>https://nifra.dev/blog/releases/v5-16-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-16-0</guid>
+      <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
+      <description>Route hooks and links are typed from the route table.</description>
+    </item>
+    <item>
+      <title>Nifra 5.15.1</title>
+      <link>https://nifra.dev/blog/releases/v5-15-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-15-1</guid>
+      <pubDate>Wed, 18 Nov 2026 00:00:00 GMT</pubDate>
+      <description>An interactive partial-prerendering hole filled after the page has finished hydrating keeps the nodes the fill brought and hydrates them in place.</description>
+    </item>
+    <item>
+      <title>Nifra 5.15.0</title>
+      <link>https://nifra.dev/blog/releases/v5-15-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-15-0</guid>
+      <pubDate>Wed, 18 Nov 2026 00:00:00 GMT</pubDate>
+      <description>A response-observer bundle can now offer renderBody, a synchronous fast path for its onResponseBody hook.</description>
+    </item>
+    <item>
+      <title>Nifra 5.14.0</title>
+      <link>https://nifra.dev/blog/releases/v5-14-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-14-0</guid>
+      <pubDate>Sun, 15 Nov 2026 00:00:00 GMT</pubDate>
+      <description>entry.html is now rendered by marked 18 (was 15).</description>
+    </item>
+    <item>
+      <title>Nifra 5.13.0</title>
+      <link>https://nifra.dev/blog/releases/v5-13-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-13-0</guid>
+      <pubDate>Wed, 11 Nov 2026 00:00:00 GMT</pubDate>
+      <description>nifra shell tauri adds a Tauri 2 shell to an existing app: frontend/shell-transport.ts and a src-tauri/ project whose build runs nifra build --target static --transport into dist-shell/ and whose...</description>
+    </item>
+    <item>
+      <title>Nifra 5.12.1</title>
+      <link>https://nifra.dev/blog/releases/v5-12-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-12-1</guid>
+      <pubDate>Tue, 03 Nov 2026 00:00:00 GMT</pubDate>
+      <description>Use Bun's native response table for eligible bodyless POST routes, return untouched body-bearing Response values directly from fused routes when safe, and reduce work on dynamic text responses.</description>
+    </item>
+    <item>
+      <title>Nifra 5.12.0</title>
+      <link>https://nifra.dev/blog/releases/v5-12-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-12-0</guid>
+      <pubDate>Tue, 03 Nov 2026 00:00:00 GMT</pubDate>
+      <description>Export the shared default request-body cap from core's edge kit and use it in both servers.</description>
+    </item>
+    <item>
+      <title>Nifra 5.11.0</title>
+      <link>https://nifra.dev/blog/releases/v5-11-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-11-0</guid>
+      <pubDate>Sun, 01 Nov 2026 00:00:00 GMT</pubDate>
+      <description>The three auth packages' guards deny a missing session through one owner: @nifrajs/core/guard-deny now holds UnauthenticatedResponse, the default 401 it builds (unauthenticatedResult), and the...</description>
+    </item>
+    <item>
+      <title>Nifra 5.10.0</title>
+      <link>https://nifra.dev/blog/releases/v5-10-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-10-0</guid>
+      <pubDate>Sat, 31 Oct 2026 00:00:00 GMT</pubDate>
+      <description>nifra check reports an &lt;a href=&quot;/path&quot;&gt; written as a string, using the app's routes to tell two cases apart.</description>
+    </item>
+    <item>
+      <title>Nifra 5.9.0</title>
+      <link>https://nifra.dev/blog/releases/v5-9-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-9-0</guid>
+      <pubDate>Thu, 29 Oct 2026 00:00:00 GMT</pubDate>
+      <description>@nifrajs/core exports varyOn(value, names) from its root and /server: the Vary value that names each of names once, matched without regard to case, with Vary: returned unchanged.</description>
+    </item>
+    <item>
+      <title>Nifra 5.8.0</title>
+      <link>https://nifra.dev/blog/releases/v5-8-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-8-0</guid>
+      <pubDate>Sun, 25 Oct 2026 00:00:00 GMT</pubDate>
+      <description>On Bun, a request whose Host Node and Deno refuse is served unless the app sets server({ validateHost: true }): one sent twice, one no URL can be built on (a space, a byte past ASCII, a port past...</description>
+    </item>
+    <item>
+      <title>Nifra 5.7.0</title>
+      <link>https://nifra.dev/blog/releases/v5-7-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-7-0</guid>
+      <pubDate>Sun, 25 Oct 2026 00:00:00 GMT</pubDate>
+      <description>csrf() takes exempt: route patterns whose requests skip the Origin check, for a route no browser calls that verifies its sender another way, such as a signed payment webhook arriving with no Origin.</description>
+    </item>
+    <item>
+      <title>Nifra 5.6.0</title>
+      <link>https://nifra.dev/blog/releases/v5-6-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-6-0</guid>
+      <pubDate>Sat, 24 Oct 2026 00:00:00 GMT</pubDate>
+      <description>@nifrajs/agent-protocol exports childProcessEnv and childProcessBaseEnv: the environment a host hands a process it spawns, built from the platform and host environment the caller passes.</description>
+    </item>
+    <item>
+      <title>Nifra 5.5.1</title>
+      <link>https://nifra.dev/blog/releases/v5-5-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-5-1</guid>
+      <pubDate>Tue, 20 Oct 2026 00:00:00 GMT</pubDate>
+      <description>NF-C007 no longer reports a route handler whose plain return is a call to an imported function, such as if (!id) return new Response(&quot;bad&quot;, { status: 400 }); return toShelfRow(id).</description>
+    </item>
+    <item>
+      <title>Nifra 5.5.0</title>
+      <link>https://nifra.dev/blog/releases/v5-5-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-5-0</guid>
+      <pubDate>Mon, 19 Oct 2026 00:00:00 GMT</pubDate>
+      <description>createMemoryAgentEvidenceLog bounds the evidence it keeps for one turn, across every resume of it, with the new maxEvidencePerTurn option (default 1024).</description>
+    </item>
+    <item>
+      <title>Nifra 5.4.0</title>
+      <link>https://nifra.dev/blog/releases/v5-4-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-4-0</guid>
+      <pubDate>Sat, 17 Oct 2026 00:00:00 GMT</pubDate>
+      <description>The server entry buildTarget generates for deno now answers static files with the validators the Bun and Node entries send:</description>
+    </item>
+    <item>
+      <title>Nifra 5.3.0</title>
+      <link>https://nifra.dev/blog/releases/v5-3-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-3-0</guid>
+      <pubDate>Wed, 14 Oct 2026 00:00:00 GMT</pubDate>
+      <description>Add build-time schema compilation that emits typed static validators without runtime code generation.</description>
+    </item>
+    <item>
+      <title>Nifra 5.2.1</title>
+      <link>https://nifra.dev/blog/releases/v5-2-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-2-1</guid>
+      <pubDate>Wed, 14 Oct 2026 00:00:00 GMT</pubDate>
+      <description>nifra check's NF-C035 accepts // nifra-expect NF-C035: &lt;reason&gt; on a createWebApp call, or on its apiPrefix line, for an app whose backend another server already serves where nifra dev does.</description>
+    </item>
+    <item>
+      <title>Nifra 5.2.0</title>
+      <link>https://nifra.dev/blog/releases/v5-2-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-2-0</guid>
+      <pubDate>Tue, 13 Oct 2026 00:00:00 GMT</pubDate>
+      <description>nifra check (NF-C039) reads a contract imported from a workspace package, such as @team/contracts/contract, through that package's exports: subpaths, patterns, and the bun, import and default...</description>
+    </item>
+    <item>
+      <title>Nifra 5.1.0</title>
+      <link>https://nifra.dev/blog/releases/v5-1-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-1-0</guid>
+      <pubDate>Mon, 12 Oct 2026 00:00:00 GMT</pubDate>
+      <description>nifra explain brings the nifra_explain MCP tool to the command line: nifra explain &quot;&lt;message&gt;&quot; --stack &quot;&lt;stack&gt;&quot; prints the diagnostic code, the frame in the app's source with its codeframe, and...</description>
+    </item>
+    <item>
+      <title>Nifra 5.0.0</title>
+      <link>https://nifra.dev/blog/releases/v5-0-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-0-0</guid>
+      <pubDate>Sun, 11 Oct 2026 00:00:00 GMT</pubDate>
+      <description>createWebApp serves api over HTTP only at the apiPrefix it is given; without one the backend is loader-only (ctx.api) and a request under /api reaches page routing.</description>
+    </item>
+    <item>
+      <title>Nifra 4.0.2</title>
+      <link>https://nifra.dev/blog/releases/v4-0-2</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v4-0-2</guid>
+      <pubDate>Wed, 07 Oct 2026 00:00:00 GMT</pubDate>
+      <description>The Vite dev server with poll: true (or CHOKIDAR_USEPOLLING=1) no longer loses a route file added or removed just after startup.</description>
+    </item>
+    <item>
+      <title>Nifra 4.0.1</title>
+      <link>https://nifra.dev/blog/releases/v4-0-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v4-0-1</guid>
+      <pubDate>Wed, 07 Oct 2026 00:00:00 GMT</pubDate>
+      <description>nifra migrate layout puts a module only route pages use in frontend/ even when a generated server-manifest.ts imports every page.</description>
+    </item>
+    <item>
+      <title>Nifra 4.0.0</title>
+      <link>https://nifra.dev/blog/releases/v4-0-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v4-0-0</guid>
+      <pubDate>Mon, 05 Oct 2026 00:00:00 GMT</pubDate>
+      <description>feat(cli)!: backend/app.ts and backend/framework.ts, and nifra migrate layout</description>
+    </item>
     <item>
       <title>The 1.1 microseconds Node charged every request</title>
       <link>https://nifra.dev/blog/node-async-context-deopt</link>
@@ -15,18 +225,116 @@
       <description>A Node HTTP server that first touches AsyncContextFrame after its tick loop is hot pays for it on every tick. How we found it, what ruled out the kernel and the payload, and the one-line fix.</description>
     </item>
     <item>
-      <title>We measured Elysia 2's AOT mode before deciding not to copy it</title>
-      <link>https://nifra.dev/blog/elysia-2-aot-measured</link>
-      <guid isPermaLink="true">https://nifra.dev/blog/elysia-2-aot-measured</guid>
-      <pubDate>Wed, 30 Sep 2026 00:00:00 GMT</pubDate>
-      <description>The Elysia 2 beta moves code generation to build time. Steady state, cold start, bundle size, and a deliberately worst-case route, measured against Nifra - with our bias disclosed.</description>
-    </item>
-    <item>
       <title>Three optimizations we built, measured, and deleted</title>
       <link>https://nifra.dev/blog/optimizations-we-rejected</link>
       <guid isPermaLink="true">https://nifra.dev/blog/optimizations-we-rejected</guid>
       <pubDate>Wed, 30 Sep 2026 00:00:00 GMT</pubDate>
       <description>A schema-compiled serializer, a text prescan for prototype poisoning, and a single-encode response writer. Each looked like a free win and each lost on the clock.</description>
+    </item>
+    <item>
+      <title>Nifra 3.5.0</title>
+      <link>https://nifra.dev/blog/releases/v3-5-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v3-5-0</guid>
+      <pubDate>Tue, 22 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Add content-free dead-letter projections (toDeadLetterView, toQueueHealth) for queue triage without exposing payloads or error text; an OpenAPI 3.x inventory importer (importOpenAPI,...</description>
+    </item>
+    <item>
+      <title>Nifra 3.4.0</title>
+      <link>https://nifra.dev/blog/releases/v3-4-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v3-4-0</guid>
+      <pubDate>Fri, 11 Sep 2026 00:00:00 GMT</pubDate>
+      <description>Add a provider-neutral @nifrajs/agent/context contract for deterministic, token-budgeted context selection and asynchronous source collection.</description>
+    </item>
+    <item>
+      <title>Nifra 3.3.0</title>
+      <link>https://nifra.dev/blog/releases/v3-3-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v3-3-0</guid>
+      <pubDate>Tue, 25 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Add the native approval protocol flow to @nifrajs/coding-agent.</description>
+    </item>
+    <item>
+      <title>Nifra 3.2.0</title>
+      <link>https://nifra.dev/blog/releases/v3-2-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v3-2-0</guid>
+      <pubDate>Tue, 25 Aug 2026 00:00:00 GMT</pubDate>
+      <description>New agent protocol adapter packages.</description>
+    </item>
+    <item>
+      <title>Nifra 3.1.0</title>
+      <link>https://nifra.dev/blog/releases/v3-1-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v3-1-0</guid>
+      <pubDate>Mon, 17 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Portable response header, body, and raw-response observation is now enabled explicitly with responseObserver() from @nifrajs/core/response-observer.</description>
+    </item>
+    <item>
+      <title>Nifra 3.0.0</title>
+      <link>https://nifra.dev/blog/releases/v3-0-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v3-0-0</guid>
+      <pubDate>Sun, 16 Aug 2026 00:00:00 GMT</pubDate>
+      <description>redirect() returns a plain render instead of a Response.</description>
+    </item>
+    <item>
+      <title>Nifra 2.14.1</title>
+      <link>https://nifra.dev/blog/releases/v2-14-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-14-1</guid>
+      <pubDate>Fri, 14 Aug 2026 00:00:00 GMT</pubDate>
+      <description>The in-memory durable stores (MemoryDurableEffectStore, MemoryApprovalStore, MemorySagaStore) no longer perform a redundant deep clone when persisting a state transition.</description>
+    </item>
+    <item>
+      <title>Nifra 2.14.0</title>
+      <link>https://nifra.dev/blog/releases/v2-14-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-14-0</guid>
+      <pubDate>Fri, 14 Aug 2026 00:00:00 GMT</pubDate>
+      <description>nifra assure --json again emits the route-assurance report { ok, routes, findings }.</description>
+    </item>
+    <item>
+      <title>Nifra 2.13.0</title>
+      <link>https://nifra.dev/blog/releases/v2-13-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-13-0</guid>
+      <pubDate>Thu, 13 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Add nifra verify, one command that runs the repository verification gate.</description>
+    </item>
+    <item>
+      <title>Nifra 2.12.1</title>
+      <link>https://nifra.dev/blog/releases/v2-12-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-12-1</guid>
+      <pubDate>Thu, 13 Aug 2026 00:00:00 GMT</pubDate>
+      <description>A route that validates its body no longer arms the direct-read body cap on c.req.</description>
+    </item>
+    <item>
+      <title>Nifra 2.12.0</title>
+      <link>https://nifra.dev/blog/releases/v2-12-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-12-0</guid>
+      <pubDate>Wed, 12 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Add typed tool contracts with shared fail-closed adapters, static verification work graphs, bounded provider-neutral agent turns, deterministic trajectory replay, and an explicit execution-policy...</description>
+    </item>
+    <item>
+      <title>Nifra 2.11.0</title>
+      <link>https://nifra.dev/blog/releases/v2-11-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-11-0</guid>
+      <pubDate>Sun, 09 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Every run says which bundler it is on.</description>
+    </item>
+    <item>
+      <title>Nifra 2.10.0</title>
+      <link>https://nifra.dev/blog/releases/v2-10-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-10-0</guid>
+      <pubDate>Sat, 08 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Add request-bound data capability evidence, resumable bounded channel subscriptions, ISR tag invalidation for memory and KV stores, and dependency-free Open Graph image responses with an optional...</description>
+    </item>
+    <item>
+      <title>Nifra 2.9.1</title>
+      <link>https://nifra.dev/blog/releases/v2-9-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-9-1</guid>
+      <pubDate>Fri, 07 Aug 2026 00:00:00 GMT</pubDate>
+      <description>HEAD requests now answer via the matching GET route with identical status and headers (RFC 9110), on both the Bun native-route lane and the portable dispatcher.</description>
+    </item>
+    <item>
+      <title>Nifra 2.9.0</title>
+      <link>https://nifra.dev/blog/releases/v2-9-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-9-0</guid>
+      <pubDate>Fri, 07 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Faster typed client, validation, and Node serving:</description>
     </item>
     <item>
       <title>Choosing a TypeScript API framework in 2026</title>
@@ -90,6 +398,223 @@
       <guid isPermaLink="true">https://nifra.dev/blog/docs-as-mcp</guid>
       <pubDate>Tue, 04 Aug 2026 00:00:00 GMT</pubDate>
       <description>Most code is now written by an AI agent reading your docs. Why Nifra ships its documentation, examples, and exact API types as a live MCP endpoint, and how CI keeps a machine-readable corpus from lying.</description>
+    </item>
+    <item>
+      <title>Nifra 2.8.2</title>
+      <link>https://nifra.dev/blog/releases/v2-8-2</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-8-2</guid>
+      <pubDate>Tue, 04 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Numeric limit options (body/payload byte caps, TTLs, cache sizes, concurrency, ISR revalidate windows) are now validated at construction and throw a RangeError on non-finite or out-of-range values...</description>
+    </item>
+    <item>
+      <title>Nifra 2.8.1</title>
+      <link>https://nifra.dev/blog/releases/v2-8-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-8-1</guid>
+      <pubDate>Mon, 03 Aug 2026 00:00:00 GMT</pubDate>
+      <description>nifra doctor now scans .test.ts/.spec.ts files for undeclared imports.</description>
+    </item>
+    <item>
+      <title>Nifra 2.8.0</title>
+      <link>https://nifra.dev/blog/releases/v2-8-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-8-0</guid>
+      <pubDate>Mon, 03 Aug 2026 00:00:00 GMT</pubDate>
+      <description>nifra dev --bun now supports server functions and .server modules.</description>
+    </item>
+    <item>
+      <title>Nifra 2.7.1</title>
+      <link>https://nifra.dev/blog/releases/v2-7-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-7-1</guid>
+      <pubDate>Mon, 03 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Query-validated routes now take the fused Web lane.</description>
+    </item>
+    <item>
+      <title>Nifra 2.7.0</title>
+      <link>https://nifra.dev/blog/releases/v2-7-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-7-0</guid>
+      <pubDate>Mon, 03 Aug 2026 00:00:00 GMT</pubDate>
+      <description>The batteries-included backend starter is now --template batteries (background jobs, TTL cache, blob storage, cursor pagination on top of the api template), and it ships in the published package.</description>
+    </item>
+    <item>
+      <title>Nifra 2.6.1</title>
+      <link>https://nifra.dev/blog/releases/v2-6-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-6-1</guid>
+      <pubDate>Mon, 03 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Two hot-path costs removed.</description>
+    </item>
+    <item>
+      <title>Nifra 2.6.0</title>
+      <link>https://nifra.dev/blog/releases/v2-6-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-6-0</guid>
+      <pubDate>Sun, 02 Aug 2026 00:00:00 GMT</pubDate>
+      <description>defineMcpTool accepts annotations (the MCP tool safety hints - readOnlyHint, destructiveHint, idempotentHint, openWorldHint, title), surfaced in tools/list and tools/describe.</description>
+    </item>
+    <item>
+      <title>Nifra 2.5.0</title>
+      <link>https://nifra.dev/blog/releases/v2-5-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-5-0</guid>
+      <pubDate>Sun, 02 Aug 2026 00:00:00 GMT</pubDate>
+      <description>nifra doctor and nifra check now flag stale workspace dists.</description>
+    </item>
+    <item>
+      <title>Nifra 2.4.0</title>
+      <link>https://nifra.dev/blog/releases/v2-4-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-4-0</guid>
+      <pubDate>Sun, 02 Aug 2026 00:00:00 GMT</pubDate>
+      <description>The self-hosted docs MCP (nifra docs-mcp / handleMcpHttp) now serves nifra_examples_app, an MCP Apps widget that renders the verified code examples as an interactive, filterable list in hosts that...</description>
+    </item>
+    <item>
+      <title>Nifra 2.3.0</title>
+      <link>https://nifra.dev/blog/releases/v2-3-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-3-0</guid>
+      <pubDate>Sun, 02 Aug 2026 00:00:00 GMT</pubDate>
+      <description>Cache, queue and storage operations can produce capability evidence.</description>
+    </item>
+    <item>
+      <title>Nifra 2.2.0</title>
+      <link>https://nifra.dev/blog/releases/v2-2-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-2-0</guid>
+      <pubDate>Fri, 24 Jul 2026 00:00:00 GMT</pubDate>
+      <description>nifra build picks its bundler from your config instead of a fixed default, and --bun joins --vite.</description>
+    </item>
+    <item>
+      <title>Nifra 2.1.0</title>
+      <link>https://nifra.dev/blog/releases/v2-1-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-1-0</guid>
+      <pubDate>Thu, 23 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Add executeCapability() as a correlated, policy-aware effect boundary.</description>
+    </item>
+    <item>
+      <title>Nifra 2.0.0</title>
+      <link>https://nifra.dev/blog/releases/v2-0-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v2-0-0</guid>
+      <pubDate>Sat, 18 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Remove Nifra's remaining deprecated and compatibility-only public surfaces for the 2.0 cutover.</description>
+    </item>
+    <item>
+      <title>Nifra 1.13.0</title>
+      <link>https://nifra.dev/blog/releases/v1-13-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-13-0</guid>
+      <pubDate>Wed, 15 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Make route batches atomic, seal server configuration after listen(), encode array query values as repeated keys, and align web route matching with the server.</description>
+    </item>
+    <item>
+      <title>Nifra 1.12.0</title>
+      <link>https://nifra.dev/blog/releases/v1-12-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-12-0</guid>
+      <pubDate>Wed, 15 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Add bounded execution-causality contracts and propagation, OpenTelemetry causal links, event-envelope lineage, and a deterministic durable failure laboratory.</description>
+    </item>
+    <item>
+      <title>Nifra 1.11.0</title>
+      <link>https://nifra.dev/blog/releases/v1-11-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-11-0</guid>
+      <pubDate>Tue, 14 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Add the effect ledger, sandboxed contract-generated invariant tests, and the verification ladder.</description>
+    </item>
+    <item>
+      <title>Nifra 1.10.0</title>
+      <link>https://nifra.dev/blog/releases/v1-10-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-10-0</guid>
+      <pubDate>Mon, 13 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Add hardened effect and capability assurance: reflected route declarations, fail-closed runtime beacons, static effect-provenance analysis, deterministic capability lockfiles, HTTP safe-method...</description>
+    </item>
+    <item>
+      <title>Nifra 1.9.1</title>
+      <link>https://nifra.dev/blog/releases/v1-9-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-9-1</guid>
+      <pubDate>Mon, 13 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Internal tidy - remove a dead local variable in the query engine and clean up example wording in doc comments.</description>
+    </item>
+    <item>
+      <title>Nifra 1.9.0</title>
+      <link>https://nifra.dev/blog/releases/v1-9-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-9-0</guid>
+      <pubDate>Mon, 13 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Add portable absolute request deadlines with monotonic remaining time, child reserves, strict wire parsing, and local-policy admission.</description>
+    </item>
+    <item>
+      <title>Nifra 1.8.0</title>
+      <link>https://nifra.dev/blog/releases/v1-8-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-8-0</guid>
+      <pubDate>Sun, 12 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Add reflection-time route assurance: middleware and plugins can publish lifecycle-accurate enforcement evidence, ordered policies fail closed on unclassified/missing/forbidden evidence, official...</description>
+    </item>
+    <item>
+      <title>Nifra 1.7.0</title>
+      <link>https://nifra.dev/blog/releases/v1-7-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-7-0</guid>
+      <pubDate>Sun, 12 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Fix nifra build --target static producing pages that render but never hydrate.</description>
+    </item>
+    <item>
+      <title>Nifra 1.6.0</title>
+      <link>https://nifra.dev/blog/releases/v1-6-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-6-0</guid>
+      <pubDate>Sat, 11 Jul 2026 00:00:00 GMT</pubDate>
+      <description>ActiveObservation.setAttributes(attributes) - merge attributes onto the in-flight request span from a handler or later plugin (c.observation.setAttributes({ &quot;tenant.key&quot;: ...</description>
+    </item>
+    <item>
+      <title>Nifra 1.5.0</title>
+      <link>https://nifra.dev/blog/releases/v1-5-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-5-0</guid>
+      <pubDate>Sat, 11 Jul 2026 00:00:00 GMT</pubDate>
+      <description>API breaking-change gate: snapshotRoutes + diffRouteSnapshots in @nifrajs/core/diff (direction-aware - a new required request field or a removed response field breaks; widening a request enum or...</description>
+    </item>
+    <item>
+      <title>Nifra 1.4.0</title>
+      <link>https://nifra.dev/blog/releases/v1-4-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-4-0</guid>
+      <pubDate>Sat, 11 Jul 2026 00:00:00 GMT</pubDate>
+      <description>Add one fail-open request-observation lifecycle shared by tracing, agent telemetry, and DevTools; secured development tooling; contract-based mock responses; validator-neutral schema/route...</description>
+    </item>
+    <item>
+      <title>Nifra 1.3.1</title>
+      <link>https://nifra.dev/blog/releases/v1-3-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-3-1</guid>
+      <pubDate>Thu, 09 Jul 2026 00:00:00 GMT</pubDate>
+      <description>fix(cli): refresh the nifra mcp types/examples corpus for the 1.3.0 API + gate it</description>
+    </item>
+    <item>
+      <title>Nifra 1.3.0</title>
+      <link>https://nifra.dev/blog/releases/v1-3-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-3-0</guid>
+      <pubDate>Wed, 08 Jul 2026 00:00:00 GMT</pubDate>
+      <description>feat(cli): nifra_check / nifra_test MCP tools accept a dir to scope a subdirectory</description>
+    </item>
+    <item>
+      <title>Nifra 1.2.2</title>
+      <link>https://nifra.dev/blog/releases/v1-2-2</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-2-2</guid>
+      <pubDate>Sun, 05 Jul 2026 00:00:00 GMT</pubDate>
+      <description>fix(cli): nifra check respects .gitignore and bounds the MCP result</description>
+    </item>
+    <item>
+      <title>Nifra 1.2.1</title>
+      <link>https://nifra.dev/blog/releases/v1-2-1</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-2-1</guid>
+      <pubDate>Sun, 05 Jul 2026 00:00:00 GMT</pubDate>
+      <description>fix(web): silence the spurious jsx &quot;Invalid key&quot; warning at nifra dev boot under rolldown-vite</description>
+    </item>
+    <item>
+      <title>Nifra 1.2.0</title>
+      <link>https://nifra.dev/blog/releases/v1-2-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-2-0</guid>
+      <pubDate>Sat, 04 Jul 2026 00:00:00 GMT</pubDate>
+      <description>feat(core): validation failures now return 422, plus a params-decode fast path</description>
+    </item>
+    <item>
+      <title>Nifra 1.1.0</title>
+      <link>https://nifra.dev/blog/releases/v1-1-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-1-0</guid>
+      <pubDate>Wed, 01 Jul 2026 00:00:00 GMT</pubDate>
+      <description>feat(cache): add @nifrajs/cache - typed KV cache</description>
+    </item>
+    <item>
+      <title>Nifra 1.0.0</title>
+      <link>https://nifra.dev/blog/releases/v1-0-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v1-0-0</guid>
+      <pubDate>Mon, 29 Jun 2026 00:00:00 GMT</pubDate>
+      <description>nifra_types - a new MCP tool that returns the exact TypeScript of any exported @nifrajs/ symbol (interface, type, class, function, const).</description>
     </item>
   </channel>
 </rss>

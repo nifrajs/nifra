@@ -1,5 +1,11 @@
 # @nifrajs/agent-telemetry
 
+## 5.21.0
+
+### Patch Changes
+
+- @nifrajs/otel@5.21.0
+
 ## 5.20.0
 
 ### Patch Changes

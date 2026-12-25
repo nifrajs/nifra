@@ -1,5 +1,21 @@
 # @nifrajs/middleware
 
+## 5.21.0
+
+### Patch Changes
+
+- a6a1f35: Add `@nifrajs/verify-core`: a verifiable TypeScript subset checker, Z3 SMT policy, contract and
+  equivalence proofs, state-machine, predictive-UI and saga model checkers, and signed proof
+  certificates.
+  
+  `cors()` now throws for an origin array that contains `"*"` when `credentials: true`, as it already
+  did for the plain `"*"` origin. List the allowed origins instead.
+- Updated dependencies [e68f5d3]
+- Updated dependencies [98526da]
+- Updated dependencies [3135d79]
+  - @nifrajs/schema@5.21.0
+  - @nifrajs/utils@5.21.0
+
 ## 5.20.0
 
 ### Patch Changes

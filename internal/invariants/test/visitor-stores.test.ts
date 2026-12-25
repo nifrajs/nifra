@@ -1325,9 +1325,8 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
   "packages/kit/src/router/router.ts": {
     "cache@maybeCacheDynamicMatch": MATCHING,
     "handlers@add": MATCHING,
-    "staticChildren@createNode": MATCHING,
     "staticMatches@add": MATCHING,
-    "this.staticRoutes@Router": MATCHING,
+    "staticRoutes@Router": MATCHING,
   },
   "packages/web-preact/src/keep-alive.ts": {
     slotsElements: "one element per slot parent, keyed by its id",

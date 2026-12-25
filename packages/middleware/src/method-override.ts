@@ -1,4 +1,7 @@
-import { carryRequestLocals, defineRouterPlugin, METHODS, type Method } from "@nifrajs/core/server"
+import type { Method } from "@nifrajs/kit/router"
+import { METHODS } from "@nifrajs/kit/router"
+import { carryRequestLocals } from "@nifrajs/kit/server/request-local"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 import { jsonError } from "./_utils.ts"
 
 export interface MethodOverrideOptions {
@@ -45,7 +48,7 @@ function replacement(req: Request, method: Method): Request {
  * Header override is enabled by default; query override is opt-in. Form-body override is deliberately
  * not implemented because reading the body before routing would consume or buffer it for every write.
  */
-export function methodOverride(options: MethodOverrideOptions = {}) {
+export function methodOverride(options: MethodOverrideOptions = {}): IdentityPlugin {
   const header = options.header === undefined ? "x-http-method-override" : options.header
   const query = options.query ?? false
   const sourceMethods = new Set((options.methods ?? ["POST"]).map((m) => m.toUpperCase()))

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { runInNewContext } from "node:vm"
 import { boundedJsonText, JsonByteLimitError } from "../src/server/json-response.ts"
 
 const utf8Length = (text: string): number => new TextEncoder().encode(text).byteLength
@@ -74,6 +75,64 @@ describe("boundedJsonText", () => {
       if (bigintDescriptor === undefined) Reflect.deleteProperty(BigInt.prototype, "toJSON")
       else Object.defineProperty(BigInt.prototype, "toJSON", bigintDescriptor)
     }
+  })
+
+  test("probes for a boxed primitive only where one is possible", () => {
+    const original = Number.prototype.valueOf
+    let probes = 0
+    Number.prototype.valueOf = function () {
+      probes++
+      return original.call(this)
+    }
+    try {
+      class Row {
+        id = 1
+      }
+      const value = { list: [new Row(), Object.create(null), [], {}] }
+      expect(boundedJsonText(value, 100)?.text).toBe(JSON.stringify(value))
+      expect(probes).toBe(0)
+    } finally {
+      Number.prototype.valueOf = original
+    }
+  })
+
+  test("serializes a proxy that refuses to be classified, as native serialization does", () => {
+    const refuse = () => {
+      throw new Error("refused")
+    }
+    const proxies = [
+      new Proxy({ ok: 1 }, { has: refuse }),
+      new Proxy(
+        { ok: 1 },
+        {
+          get: (target, key) => (key === Symbol.toStringTag ? refuse() : Reflect.get(target, key)),
+        },
+      ),
+    ]
+    for (const value of proxies)
+      expect(boundedJsonText({ value }, 40)?.text).toBe(JSON.stringify({ value }))
+  })
+
+  test("unwraps a boxed primitive whatever its prototype, tag or realm", () => {
+    const realm = (source: string): object => runInNewContext(source)
+    const boxes: [() => object, string][] = [
+      [() => new Number(3), "3"],
+      [() => new String("x"), '"x"'],
+      [() => new Boolean(false), "false"],
+    ]
+    for (const [make, text] of boxes) {
+      const variants = [
+        make(),
+        Object.setPrototypeOf(make(), Object.prototype),
+        Object.setPrototypeOf(make(), null),
+        Object.defineProperty(make(), Symbol.toStringTag, { value: "Object" }),
+      ]
+      for (const boxed of variants)
+        expect(boundedJsonText({ boxed }, 40)?.text).toBe(`{"boxed":${text}}`)
+    }
+    for (const source of ["new Number(3)", "new String('x')", "new Boolean(false)"])
+      expect(boundedJsonText(realm(source), 10)?.text).toBe(JSON.stringify(realm(source)))
+    expect(() => boundedJsonText(realm("Object(1n)"), 20)).toThrow("BigInt")
   })
 
   test("rejects unsupported values, cycles, invalid limits, and over-budget wrappers", () => {

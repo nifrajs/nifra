@@ -1,7 +1,8 @@
-import { defineRouterPlugin, type IdentityPlugin } from "@nifrajs/core/server"
 // The OpenAPI generator only - `@nifrajs/schema/openapi` is pure (no TypeBox runtime), so the openapi()
 // plugin gets full `t`-schema introspection without pulling the `t` builder into every consumer.
+
 import { toOpenAPI } from "@nifrajs/schema/openapi"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 
 /** A registered route as seen by {@link buildOpenApiDocument} - structurally a `@nifrajs/core`
  * `RouteDescriptor` (so `app.routes()` is passed straight through). */

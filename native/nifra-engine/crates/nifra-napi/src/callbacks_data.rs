@@ -20,6 +20,8 @@ impl HttpUvCallbacks {
 
         let special_action = {
             let mut st = self.shared.borrow_mut();
+            st.queued_write_at = None;
+            st.continue_owed = 0;
             let check_special = match st.conn_meta.get_mut(conn_id) {
                 Some(slot) => {
                     if slot.is_special_mode() || maybe_h2_preface {
@@ -34,7 +36,7 @@ impl HttpUvCallbacks {
                 None => maybe_h2_preface,
             };
             if !check_special {
-                SpecialDispatch::H1
+                return self.on_h1_data_locked(st, conn_id, read_buf, write_buf, consumed, resume);
             } else if st.conn_meta.get(conn_id).is_some_and(|s| s.refuse_input) {
                 SpecialDispatch::Done(ConnAction::Continue {
                     consumed: read_buf.len(),
@@ -115,7 +117,9 @@ impl HttpUvCallbacks {
                                     resume = *r;
                                 }
                             }
-                            SpecialDispatch::H1
+                            return self.on_h1_data_locked(
+                                st, conn_id, read_buf, write_buf, consumed, resume,
+                            );
                         } else {
                             SpecialDispatch::H1BodyStream
                         }
@@ -146,20 +150,18 @@ impl HttpUvCallbacks {
                         if !done {
                             return ConnAction::Continue { consumed };
                         }
-                        {
-                            let mut st = self.shared.borrow_mut();
-                            if let Some(slot) = st.conn_meta.get_mut(conn_id) {
-                                if slot.refuse_input {
-                                    return ConnAction::Continue {
-                                        consumed: read_buf.len(),
-                                    };
-                                }
-                                if let Some(r) = slot.chunk_resume.take() {
-                                    resume = *r;
-                                }
+                        let mut st = self.shared.borrow_mut();
+                        if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+                            if slot.refuse_input {
+                                return ConnAction::Continue {
+                                    consumed: read_buf.len(),
+                                };
+                            }
+                            if let Some(r) = slot.chunk_resume.take() {
+                                resume = *r;
                             }
                         }
-                        self.on_h1_data(conn_id, read_buf, write_buf, consumed, resume)
+                        self.on_h1_data_locked(st, conn_id, read_buf, write_buf, consumed, resume)
                     }
                     Err(_) => handle_h1_stream_body_error(
                         &self.shared,
@@ -169,7 +171,6 @@ impl HttpUvCallbacks {
                     ),
                 }
             }
-            SpecialDispatch::H1 => self.on_h1_data(conn_id, read_buf, write_buf, consumed, resume),
         }
     }
 }
@@ -180,5 +181,4 @@ enum SpecialDispatch {
     H1Tunnel(u32),
     H2,
     H1BodyStream,
-    H1,
 }

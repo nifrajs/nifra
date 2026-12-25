@@ -1,5 +1,49 @@
 # @nifrajs/examples
 
+## 5.21.0
+
+### Patch Changes
+
+- Updated dependencies [e422a47]
+- Updated dependencies [11c0754]
+- Updated dependencies [bc1f9fd]
+- Updated dependencies [f3069ac]
+- Updated dependencies [a6a1f35]
+- Updated dependencies [e68f5d3]
+- Updated dependencies [98526da]
+- Updated dependencies [eeb9e00]
+- Updated dependencies [3135d79]
+- Updated dependencies [11c0754]
+- Updated dependencies [532f1e1]
+- Updated dependencies [889b840]
+- Updated dependencies [7cc6ec3]
+- Updated dependencies [8ce1f2d]
+- Updated dependencies [8ce1f2d]
+  - @nifrajs/core@5.21.0
+  - @nifrajs/web@5.21.0
+  - @nifrajs/verify@5.21.0
+  - @nifrajs/cli@5.21.0
+  - @nifrajs/middleware@5.21.0
+  - @nifrajs/schema@5.21.0
+  - @nifrajs/web-rust@5.21.0
+  - @nifrajs/auth@5.21.0
+  - @nifrajs/client@5.21.0
+  - @nifrajs/deno@5.21.0
+  - @nifrajs/e2e@5.21.0
+  - @nifrajs/i18n@5.21.0
+  - @nifrajs/mcp@5.21.0
+  - @nifrajs/web-preact@5.21.0
+  - @nifrajs/web-react@5.21.0
+  - @nifrajs/web-solid@5.21.0
+  - @nifrajs/web-svelte@5.21.0
+  - @nifrajs/web-vue@5.21.0
+  - @nifrajs/webmcp@5.21.0
+  - @nifrajs/workers@5.21.0
+  - @nifrajs/content@5.21.0
+  - @nifrajs/image@5.21.0
+  - @nifrajs/node@5.21.0
+  - @nifrajs/web-vanilla@5.21.0
+
 ## 5.20.0
 
 ### Patch Changes

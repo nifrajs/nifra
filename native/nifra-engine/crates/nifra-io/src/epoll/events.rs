@@ -70,15 +70,18 @@ unsafe fn accept_pending(st: &mut EpollState, now: std::time::Instant) {
             },
             None => None,
         };
-        let incoming_cpu = socket_incoming_cpu(client_fd);
-        if incoming_cpu >= 0 {
-            let cpus = (incoming_cpu as u32)
-                .saturating_add(1)
-                .min(MAX_INCOMING_CPUS);
-            if cpus > st.max_incoming_cpus {
-                st.max_incoming_cpus = cpus;
+        let incoming_cpu = if st.cpu_order {
+            let cpu = socket_incoming_cpu(client_fd);
+            if cpu >= 0 {
+                let cpus = (cpu as u32).saturating_add(1).min(MAX_INCOMING_CPUS);
+                if cpus > st.max_incoming_cpus {
+                    st.max_incoming_cpus = cpus;
+                }
             }
-        }
+            cpu
+        } else {
+            -1
+        };
         let peer_ip = peer_ip_from_storage(&storage);
         if nodelay {
             set_tcp_nodelay(client_fd);
@@ -125,17 +128,20 @@ unsafe fn handle_client_readable(
 
         let st_ref = &mut *st;
         let epfd = st_ref.epfd;
+        let cpu_order = st_ref.cpu_order;
         let mut max_cpus = st_ref.max_incoming_cpus;
         if let Some(conn) = st_ref.conns.get_mut(conn_id) {
             let outcome = read_into_conn(conn, &mut scratch, now, |c| {
-                c.recv_count = c.recv_count.wrapping_add(1);
-                if c.incoming_cpu < 0 || (c.recv_count & 0x3ff) == 0 {
-                    // SAFETY: `c.fd` is a valid open socket owned by this epoll reactor.
-                    let cpu = unsafe { socket_incoming_cpu(c.fd) };
-                    if cpu >= 0 {
-                        c.incoming_cpu = cpu;
-                        max_cpus =
-                            max_cpus.max((cpu as u32).saturating_add(1).min(MAX_INCOMING_CPUS));
+                if cpu_order {
+                    c.recv_count = c.recv_count.wrapping_add(1);
+                    if c.incoming_cpu < 0 || (c.recv_count & 0x3ff) == 0 {
+                        // SAFETY: `c.fd` is a valid open socket owned by this epoll reactor.
+                        let cpu = unsafe { socket_incoming_cpu(c.fd) };
+                        if cpu >= 0 {
+                            c.incoming_cpu = cpu;
+                            max_cpus =
+                                max_cpus.max((cpu as u32).saturating_add(1).min(MAX_INCOMING_CPUS));
+                        }
                     }
                 }
             });

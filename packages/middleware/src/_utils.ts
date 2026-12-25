@@ -1,13 +1,11 @@
 export type MaybePromise<T> = T | Promise<T>
 
-import type { AnyServer, NodeResponseContext } from "@nifrajs/core/server"
-import {
-  authenticated,
-  markAuthenticatedRequest,
-  parseCookies as parseCoreCookies,
-  rejected,
-  writableResponse,
-} from "@nifrajs/core/server"
+import type { AnyServer } from "@nifrajs/core/server"
+import { authenticated, markAuthenticatedRequest, rejected } from "@nifrajs/kit/auth"
+import type { NodeResponseContext } from "@nifrajs/kit/response-observer"
+import { parseCookies as parseCoreCookies } from "@nifrajs/kit/server/request-cookies"
+import type { RequestLocal } from "@nifrajs/kit/server/request-local"
+import { writableResponse } from "@nifrajs/kit/server/respond"
 
 export const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"])
 
@@ -52,7 +50,7 @@ export function installAuthGuard<P>(
   app: AnyServer,
   id: string,
   optional: boolean,
-  store: WeakMap<Request, P>,
+  store: RequestLocal<P>,
   verify: (header: HeaderGet) => MaybePromise<P | null | undefined>,
   refuse: () => Response,
 ): AnyServer {

@@ -1,8 +1,6 @@
-import {
-  isAuthenticatedRequest,
-  type Middleware,
-  sharedResponseCacheBypass,
-} from "@nifrajs/core/server"
+import { isAuthenticatedRequest } from "@nifrajs/kit/auth"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
+import { requestState, sharedResponseCacheBypass } from "@nifrajs/kit/server/request-local"
 import { type ChunkReader, concatBytes, replayFrom } from "./_chunks.ts"
 import { type MaybePromise, withHeaders } from "./_utils.ts"
 
@@ -359,8 +357,8 @@ export function cache(options: CacheOptions): Middleware {
   if (cacheStatusHeader !== false && cacheStatusHeader.trim() === "") {
     throw new Error("cache: cacheStatusHeader is empty")
   }
-  const hits = new WeakSet<Request>()
-  const requestKeys = new WeakMap<Request, string>()
+  const hits = requestState<true>()
+  const requestKeys = requestState<string>()
   const pending = new WeakMap<
     Request,
     Omit<CachedResponse, "body"> & { readonly body: Uint8Array | Tail }
@@ -402,7 +400,7 @@ export function cache(options: CacheOptions): Middleware {
         await store.delete?.(key)
         return undefined
       }
-      hits.add(req)
+      hits.set(req, true)
       const headers = cachedHeaders
       const age = parseLength(headers.get("age")) ?? 0
       headers.set(

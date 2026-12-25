@@ -71,4 +71,11 @@ describe("summary.ts", () => {
     expect(out).toContain("No report from: http-bun, http-deno, ssr-bun (")
     expect(summary("--suites", "ssr,proxy").err).toContain("--suites takes http, realworld, ssr")
   })
+
+  test("--runtimes leaves a runtime the workflow did not run off the missing-job list", () => {
+    const { code, out } = summary("--runtimes", "node", "--suites", "http,ssr")
+    expect(code).toBe(0)
+    expect(out).not.toContain("No report from")
+    expect(summary("--runtimes", "workerd").err).toContain("--runtimes takes")
+  })
 })

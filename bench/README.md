@@ -123,6 +123,9 @@ demand, as three jobs: HTTP with real-world, SSR, and memory. Hosted runners var
 what is read together is measured in one job. SSR's Node and Bun are sampled in the same rounds, with
 each rival measured once for both reports.
 
+A manual run can set `runtime` to measure one runtime: it skips the memory job, and its artifacts
+cannot be imported into the site, which needs every runtime.
+
 `.github/workflows/benchmarks.yml` is the report-only path: on demand, and the HTTP matrices on a PR
 labelled `bench`. It runs one job per HTTP suite and runtime, and one SSR job for Node and Bun.
 

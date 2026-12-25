@@ -47,6 +47,9 @@ import {
   type ResponseObserverRuntime,
 } from "@nifrajs/kit/response-observer"
 import { EMPTY_PARAMS, type Method, Router } from "@nifrajs/kit/router"
+import { insertBeforeHandle } from "@nifrajs/kit/server/before-handler"
+import type { PortablePlugin } from "@nifrajs/kit/server/portable"
+import { recordRequestReplacement } from "@nifrajs/kit/server/request-local"
 import type { StandardResult, StandardSchemaV1 } from "@nifrajs/kit/standard"
 import type { Logger, MaybePromise, Platform } from "@nifrajs/kit/types"
 import {
@@ -307,9 +310,11 @@ export class EdgeServer<Env = unknown> extends EdgeRouteHost<Env, FullEdgeExtras
   }
 
   /** Apply a middleware bundle or plugin function. Named plugins and bundles are idempotent. */
+  /** A plugin built to run on any server; what it adds to the context is not typed here. */
+  use(plugin: PortablePlugin): this
   use<Out>(plugin: (app: this) => Out): Out
   use(middleware: EdgeMiddleware): this
-  use(input: EdgeMiddleware | ((app: this) => unknown)): unknown {
+  use(input: PortablePlugin | EdgeMiddleware | ((app: this) => unknown)): unknown {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Plugin functions may carry an optional pluginName property for idempotent dedupe.
     const arg = input as EdgeMiddleware | (((app: this) => unknown) & { pluginName?: string })
     const name = typeof arg === "function" ? arg.pluginName : arg.name
@@ -399,7 +404,7 @@ export class EdgeServer<Env = unknown> extends EdgeRouteHost<Env, FullEdgeExtras
   /** Run after validation, before the handler; a non-`undefined` return short-circuits. */
   beforeHandle(fn: (c: EdgeContext<string, unknown, Env>) => MaybePromise<unknown>): this {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Before hooks run against this server's context for subsequent routes.
-    this.#befores.push(fn as RawEdgeBefore)
+    insertBeforeHandle(this.#befores, fn as RawEdgeBefore)
     return this
   }
 
@@ -922,6 +927,7 @@ export class EdgeServer<Env = unknown> extends EdgeRouteHost<Env, FullEdgeExtras
         return this.#finish(res, current)
       }
       if (outcome instanceof Request) {
+        recordRequestReplacement(outcome, current)
         current = outcome
         continue
       }

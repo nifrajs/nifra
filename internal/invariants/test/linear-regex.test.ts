@@ -135,7 +135,7 @@ const BUILT: Readonly<Record<string, Entry>> = {
     reason:
       "a route: escaped statics, `([^/]+)` per parameter, one final `(.+)`, anchored both ends",
   },
-  "packages/core/src/server/logger.ts": {
+  "packages/kit/src/logger.ts": {
     count: 1,
     reason: "the app's own redaction pattern with the global flag",
   },
@@ -313,7 +313,6 @@ test("runtime-regex: a RegExp built at runtime cannot be analysed, so each file 
       ported(BUILT, {
         "single-copy/plugin": "single-copy",
         "server/response-contract-lane/projection": "server/response-contract-lane",
-        "server/logger": "server/logger",
         "static-file/mount": "static-file",
         "wire/decode": "wire",
       }),

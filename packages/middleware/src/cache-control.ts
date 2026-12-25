@@ -1,5 +1,6 @@
-import { withResponseObserver } from "@nifrajs/core/response-observer"
-import { defineRouterPlugin, type Middleware } from "@nifrajs/core/server"
+import { withResponseObserver } from "@nifrajs/kit/response-observer"
+import type { PortableMiddleware as Middleware } from "@nifrajs/kit/server/portable"
+import { defineRouterPlugin, type IdentityPlugin } from "./_plugins.ts"
 import { withHeaders } from "./_utils.ts"
 
 export interface CacheControlOptions {
@@ -30,7 +31,7 @@ let instances = 0
 export function cacheControl(
   value: string | ((request: Request) => string | undefined),
   options: CacheControlOptions = {},
-) {
+): IdentityPlugin {
   const methods = new Set((options.methods ?? ["GET", "HEAD"]).map((m) => m.toUpperCase()))
   const statusOk = options.status ?? ((status: number) => status >= 200 && status < 300)
   const respectExisting = options.respectExisting !== false

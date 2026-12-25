@@ -32,6 +32,7 @@ import { recipe as v5_17_0 } from "./5.17.0.ts"
 import { recipe as v5_18_0 } from "./5.18.0.ts"
 import { recipe as v5_19_0 } from "./5.19.0.ts"
 import { recipe as v5_20_0 } from "./5.20.0.ts"
+import { recipe as v5_21_0 } from "./5.21.0.ts"
 
 /** A pin rule: every dependency whose name starts with `match` is set to version `to`. */
 export interface PinRule {
@@ -123,6 +124,7 @@ const RECIPES: Record<string, UpgradeRecipe> = {
   [v5_18_0.version]: v5_18_0,
   [v5_19_0.version]: v5_19_0,
   [v5_20_0.version]: v5_20_0,
+  [v5_21_0.version]: v5_21_0,
 }
 
 export function getRecipe(version: string): UpgradeRecipe | undefined {

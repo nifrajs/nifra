@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/devtools",
-  "version": "5.20.0",
+  "version": "5.21.0",
   "description": "Interactive DevTools overlay for nifra dev - loader traces, ISR status, route metadata.",
   "keywords": [
     "bun",

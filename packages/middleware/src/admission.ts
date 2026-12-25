@@ -1,4 +1,4 @@
-import type { AdmissionController, AdmissionDecision } from "@nifrajs/core/server"
+import type { AdmissionController, AdmissionDecision } from "@nifrajs/kit/types"
 
 /**
  * Adaptive capacity admission. Rate limiting bounds request *frequency* and `@nifrajs/core/budget` bounds

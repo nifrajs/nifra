@@ -46,6 +46,16 @@ pub trait UvCallbacks {
     /// once, so that a bad preface is answered as HTTP/2 and not parsed as HTTP/1.
     fn on_h2_negotiated(&mut self, _conn_id: u32) {}
     fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction;
+    /// Whether `on_turn_end` has queued work (e.g. a non-empty JS request batch) to flush.
+    /// Returning `false` lets the reactor skip `on_turn_end` on pure native fast-route turns.
+    fn has_turn_work(&self) -> bool {
+        true
+    }
+    /// Where in the last `on_data`'s write buffer the bytes queued through the server during that
+    /// call belong, when that is not its end.
+    fn take_queued_write_at(&mut self) -> Option<usize> {
+        None
+    }
     fn on_turn_end(&mut self);
     fn has_pending_requests(&self, conn_id: u32) -> bool;
     /// Drop from `ids` every connection that still owes a response. The idle sweep uses it so a

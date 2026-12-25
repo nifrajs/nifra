@@ -13,6 +13,7 @@ import type {
 } from "@nifrajs/kit/response-observer"
 import { type Method, Router } from "@nifrajs/kit/router/router"
 import { emitRequestErrorLog, resolveErrorLogDetail } from "@nifrajs/kit/server/bare-error-lane"
+import { insertBeforeHandle } from "@nifrajs/kit/server/before-handler"
 import {
   assertByteLimit,
   DEFAULT_MAX_BODY_BYTES,
@@ -188,7 +189,6 @@ import {
   finishBodyOnly,
   finishLifecycleContract,
   handleLifecycleError,
-  LAST_BEFORE_HANDLE,
   readProgramBody,
   responseSet,
   type Wrap,
@@ -933,13 +933,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     fn: H,
   ): Server<R, Ctx, HookOutput | HookOutputOf<ReturnType<H>>> {
     this.assertConfigurable("beforeHandle()")
-    const hooks = this.beforeHandleHooks
-    let at = hooks.length
-    if (!LAST_BEFORE_HANDLE.has(fn)) {
-      while (at > 0 && LAST_BEFORE_HANDLE.has(hooks[at - 1]!)) at--
-    }
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Before hooks run after this route's derives have populated the typed context.
-    hooks.splice(at, 0, fn as H & RawBeforeHandle)
+    insertBeforeHandle(this.beforeHandleHooks, fn as H & RawBeforeHandle)
     if (hookAuditRuntime && process.env.NODE_ENV !== "production") {
       recordScopedHook(this, this.catalog.size + this.wsRoutes.length, "beforeHandle")
       tagHook(fn, "beforeHandle", this)
@@ -3131,7 +3126,11 @@ export type IdentityPlugin<AddedHookOutput = never> = (<R extends Registry, Ctx,
  */
 export type ContextPlugin<D extends object> = (<R extends Registry, Ctx>(
   app: Server<R, Ctx>,
-) => Server<R, Ctx & D>) & { readonly pluginName?: string }
+) => Server<R, Ctx & D>) & {
+  readonly pluginName?: string
+  /** Type-only: keeps `D` inferable when the plugin type is intersected with a marker. */
+  readonly "~adds"?: D
+}
 
 /**
  * Define a named plugin that **adds typed context and nothing else** - the `derive` case - without

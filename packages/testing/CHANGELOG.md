@@ -1,5 +1,26 @@
 # @nifrajs/testing
 
+## 5.21.0
+
+### Patch Changes
+
+- Updated dependencies [e422a47]
+- Updated dependencies [bc1f9fd]
+- Updated dependencies [f3069ac]
+- Updated dependencies [98526da]
+- Updated dependencies [eeb9e00]
+- Updated dependencies [11c0754]
+- Updated dependencies [532f1e1]
+- Updated dependencies [889b840]
+- Updated dependencies [7cc6ec3]
+  - @nifrajs/core@5.21.0
+  - @nifrajs/agent@5.21.0
+  - @nifrajs/client@5.21.0
+  - @nifrajs/mcp@5.21.0
+  - @nifrajs/mock@5.21.0
+  - @nifrajs/webmcp@5.21.0
+  - @nifrajs/utils@5.21.0
+
 ## 5.20.0
 
 ### Patch Changes

@@ -28,6 +28,7 @@ export {
 export { FrameworkError, RouteConfigError, type RouteConfigErrorCode } from "@nifrajs/kit/errors"
 export { FRAMEWORK_NAME, type FrameworkName } from "@nifrajs/kit/internal/brand"
 export { isSameOriginForm, isSameOriginRequest } from "@nifrajs/kit/internal/same-origin"
+export { routeTemplateOf } from "@nifrajs/kit/route-template"
 export {
   METHODS,
   type Method,
@@ -90,7 +91,7 @@ export {
   unsignCookie,
   unsignValue,
 } from "./server/cookies.ts"
-export { echoParam, routeTemplateOf, staticResponse } from "./server/declarative-routes-core.ts"
+export { echoParam, staticResponse } from "./server/declarative-routes-core.ts"
 export {
   type DurableObjectNamespaceLike,
   type ExecutionContext,

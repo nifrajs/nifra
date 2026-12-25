@@ -1,4 +1,5 @@
 import { rawHref } from "@nifrajs/web-react/router"
+import { BlogTabs, type ReleaseCard, ReleaseCards } from "../../shared/blog"
 import { POSTS } from "../../shared/data/posts"
 import { breadcrumbs, FEED_LINK, pageMeta } from "../../shared/meta"
 
@@ -30,28 +31,36 @@ export const meta = pageMeta(
   },
 )
 
-export default function BlogIndex() {
+export default function BlogIndex(props: { data: { releases: readonly ReleaseCard[] } }) {
   return (
-    <div className="prose">
-      <h1 className="page">Blog</h1>
-      <p className="lead">
-        Engineering notes from building Nifra. <a href={rawHref("/rss.xml")}>RSS</a>
-      </p>
-      {POSTS.map((post) => (
-        <section key={post.slug}>
-          <h2>
-            <a href={rawHref(`/blog/${post.slug}`)}>{post.title}</a>
-          </h2>
-          <p>
-            {/* `<time dateTime>` rather than a bare string: the visible date and the machine-readable
-                one stay the same value, so the index agrees with each post's JSON-LD. */}
-            <em>
-              <time dateTime={post.date}>{post.date}</time>
-            </em>
-          </p>
-          <p>{post.summary}</p>
-        </section>
-      ))}
-    </div>
+    <>
+      <header className="blog-hero">
+        <h1>Blog</h1>
+        <p>
+          Engineering notes from building Nifra. <a href={rawHref("/rss.xml")}>RSS</a>
+        </p>
+        <BlogTabs current="/blog" />
+      </header>
+
+      <h2 className="blog-section">Latest releases</h2>
+      <ReleaseCards releases={props.data.releases} />
+
+      <h2 className="blog-section">Articles</h2>
+      <ul className="blog-list">
+        {POSTS.map((post) => (
+          <li key={post.slug}>
+            <a className="blog-card" href={rawHref(`/blog/${post.slug}`)}>
+              {/* `<time dateTime>` rather than a bare string: the visible date and the machine-readable
+                  one stay the same value, so the index agrees with each post's JSON-LD. */}
+              <span className="blog-meta">
+                <time dateTime={post.date}>{post.date}</time>
+              </span>
+              <strong>{post.title}</strong>
+              <p>{post.summary}</p>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
