@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { server } from "@nifrajs/core"
 import { serve, type UwsServer } from "../src/index.ts"
-import { raw } from "./support.ts"
+import { rawExchange } from "./support.ts"
 
 // What the source does after its first event, held until the client has that event.
 type Next = "chunk" | "close" | "error"
@@ -47,7 +47,7 @@ for (const next of ["chunk", "close", "error"] as const)
     const name = `${next}-${declared}`
     test(`the first event goes out while the second read is pending (${name})`, async () => {
       let sawFirst = false
-      const whole = await raw(
+      const { received: whole, end } = await rawExchange(
         app.port,
         `GET /${name} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n`,
         (received) => {
@@ -61,6 +61,7 @@ for (const next of ["chunk", "close", "error"] as const)
       // Releases a route that held its first event back, so a failure does not strand the server.
       gates.get(name)?.()
       assert.ok(sawFirst, "the first event never arrived on its own")
+      assert.equal(end, "closed", "the server never ended the response")
       assert.equal(whole.includes(SECOND), next === "chunk")
       if (!declared) assert.equal(whole.endsWith("0\r\n\r\n"), next !== "error")
     })

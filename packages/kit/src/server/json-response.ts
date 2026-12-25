@@ -123,9 +123,17 @@ function ownJsonValue(value: object, key: string): unknown {
  * internal slot's, whatever the prototype or realm. A boxed BigInt moved off its prototype tags as
  * a plain object, the one wrapper this misses.
  */
-const mayBeBoxed = (value: object): boolean =>
-  !Array.isArray(value) &&
-  (Symbol.toStringTag in value || Object.prototype.toString.call(value) !== "[object Object]")
+const mayBeBoxed = (value: object): boolean => {
+  if (Array.isArray(value)) return false
+  try {
+    return (
+      Symbol.toStringTag in value || Object.prototype.toString.call(value) !== "[object Object]"
+    )
+  } catch {
+    // A proxy may refuse either question; native serialization asks neither, so probe instead.
+    return true
+  }
+}
 
 function normalizedJsonValue(
   value: unknown,

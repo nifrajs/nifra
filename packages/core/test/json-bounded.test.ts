@@ -96,6 +96,23 @@ describe("boundedJsonText", () => {
     }
   })
 
+  test("serializes a proxy that refuses to be classified, as native serialization does", () => {
+    const refuse = () => {
+      throw new Error("refused")
+    }
+    const proxies = [
+      new Proxy({ ok: 1 }, { has: refuse }),
+      new Proxy(
+        { ok: 1 },
+        {
+          get: (target, key) => (key === Symbol.toStringTag ? refuse() : Reflect.get(target, key)),
+        },
+      ),
+    ]
+    for (const value of proxies)
+      expect(boundedJsonText({ value }, 40)?.text).toBe(JSON.stringify({ value }))
+  })
+
   test("unwraps a boxed primitive whatever its prototype, tag or realm", () => {
     const realm = (source: string): object => runInNewContext(source)
     const boxes: [() => object, string][] = [
