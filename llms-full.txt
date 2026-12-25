@@ -13842,6 +13842,17 @@ A Blood `.wasm` module answered with a non-success status.
 
 **Fix:** build the module and serve it at the URL the island or plugin names.
 
+#### NIFRA_BLOOD_HANDLER
+
+A Blood server handler could not be loaded or run: the module imports from the host or lacks
+the allocator exports, the handler is missing or has the wrong signature, it trapped, or its
+reply was not usable.
+
+**Fix:** build with `--emit cdylib`, export
+`(input: [u8], mut out: [u8]) -> i32`, declare no host service, and keep the
+reply under `maxOutputBytes`. For a trap, the error's `cause` holds the
+WebAssembly error.
+
 ### CDN caching
 
 #### NIFRA_CDN_HOST_ROUTED
