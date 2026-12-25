@@ -688,6 +688,15 @@ export const DIAGNOSTIC_CATALOG: readonly CatalogEntry[] = [
     fix: "Build the module and serve it at the URL the island or plugin names.",
     docsAnchor: "errors#blood-fetch",
   },
+  {
+    code: "NIFRA_BLOOD_HANDLER",
+    // A RangeError or TypeError here is a refused argument, which the option family explains.
+    match: (n, m) => n === "Error" && m.includes("@nifrajs/web-blood/handlers:"),
+    cause:
+      "A Blood server handler could not be loaded or run: the module imports from the host or lacks the allocator exports, the handler is missing or has the wrong signature, it trapped, or its reply was not usable.",
+    fix: "Build with `--emit cdylib`, export `(input: [u8], mut out: [u8]) -> i32`, declare no host service, and keep the reply under `maxOutputBytes`. For a trap, the error's `cause` holds the WebAssembly error.",
+    docsAnchor: "errors#blood-handler",
+  },
   ...FAMILY_ENTRIES,
   {
     code: "NIFRA_OPTION_INVALID",

@@ -32,6 +32,21 @@ export interface ServerOptions {
    */
   readonly protoPoisoning?: "reject" | "strip" | "ignore"
   /**
+   * Actively reject inbound HTTP method-override headers (`x-http-method-override`,
+   * `x-method-override`, `x-http-method`) that carry a value, with `400 method_override_not_allowed`,
+   * so a reverse proxy or downstream middleware cannot be tricked into tunneling a mutation through
+   * another method. An empty value names no method and passes.
+   *
+   * Not checked: `GET` and `HEAD`, and a `staticResponse()` route that no hook or mount can touch,
+   * which runs no code. A handler that forwards a request's headers upstream by hand has to drop
+   * these three itself (`@nifrajs/proxy` does).
+   *
+   * Default `true`. Installing `methodOverride()` on the server that serves, or on a server with no
+   * routes that it `merge()`s, turns it off, as does `false`. Installing it only inside a `group()`
+   * or a merged server with routes does not.
+   */
+  readonly rejectMethodOverride?: boolean
+  /**
    * Other sites whose HTML forms may post to a route: exact origins, or a function that receives the
    * `Origin`. A urlencoded, multipart or `text/plain` body is one a form on any site can send with the
    * visitor's cookies and no preflight, so one whose `Origin` names another site is refused with `403`

@@ -707,6 +707,20 @@ export default function Errors() {
       </p>
       <FixPrompts code="NIFRA_BLOOD_FETCH" />
 
+      <h3 id="blood-handler">NIFRA_BLOOD_HANDLER</h3>
+      <p>
+        A Blood server handler could not be loaded or run: the module imports from the host or lacks
+        the allocator exports, the handler is missing or has the wrong signature, it trapped, or its
+        reply was not usable.
+      </p>
+      <p>
+        <strong>Fix:</strong> build with <code>--emit cdylib</code>, export{" "}
+        <code>(input: [u8], mut out: [u8]) -&gt; i32</code>, declare no host service, and keep the
+        reply under <code>maxOutputBytes</code>. For a trap, the error's <code>cause</code> holds the
+        WebAssembly error.
+      </p>
+      <FixPrompts code="NIFRA_BLOOD_HANDLER" />
+
       <h2>CDN caching</h2>
 
       <h3 id="cdn-host-routed">NIFRA_CDN_HOST_ROUTED</h3>

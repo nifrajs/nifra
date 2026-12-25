@@ -47,6 +47,12 @@
       "types": "./dist/plugin.d.ts",
       "default": "./dist/plugin.js"
     },
+    "./nifra_ui.blood": "./blood/nifra_ui.blood",
+    "./handlers": {
+      "bun": "./src/handlers.ts",
+      "types": "./dist/handlers.d.ts",
+      "default": "./dist/handlers.js"
+    },
     "./contracts": {
       "bun": "./src/contracts.ts",
       "types": "./dist/contracts.d.ts",
@@ -64,6 +70,7 @@
     }
   },
   "files": [
+    "blood",
     "dist",
     "src",
     "CHANGELOG.md",

@@ -1,5 +1,6 @@
 /** The Elysia apps every runtime serves; only the adapter in `options` differs. */
 import { Elysia, ElysiaStatus, t } from "elysia"
+import { hash } from "../http-realworld/body-hash.ts"
 
 type Options = ConstructorParameters<typeof Elysia>[0]
 
@@ -11,16 +12,6 @@ const ORDERS = Array.from({ length: 25 }, (_, i) => ({
   status: i % 3 === 0 ? "shipped" : "pending",
   placedAt: "2026-06-01T10:00:00.000Z",
 }))
-
-function hash(body: string | Uint8Array): string {
-  let h = 5381
-  if (typeof body === "string") {
-    for (let i = 0; i < body.length; i++) h = ((h << 5) + h + body.charCodeAt(i)) | 0
-  } else {
-    for (let i = 0; i < body.length; i++) h = ((h << 5) + h + body[i]!) | 0
-  }
-  return (h >>> 0).toString(16)
-}
 
 export const httpApp = (options?: Options) =>
   new Elysia(options)

@@ -19,6 +19,7 @@ test.each([
     "NIFRA_BLOOD_OPTION",
   ],
   ["@nifrajs/web-blood: failed to fetch /assets/invalid_type.wasm (404)", "NIFRA_BLOOD_FETCH"],
+  ['@nifrajs/web-blood/handlers: "quote" trapped', "NIFRA_BLOOD_HANDLER"],
 ])("a Blood message wins over the generic matchers: %s", (message, code) => {
   expect(classify("Error", message, true).code).toBe(code)
 })

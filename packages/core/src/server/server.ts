@@ -103,7 +103,7 @@ import {
   tagAdopted,
   unsealedHookAudits,
 } from "./hook-lifecycle.ts"
-import { bareError, dispatch, fetchSource } from "./hot-runner.ts"
+import { bareError, dispatch, fetchSource, hasMethodOverrideHeader } from "./hot-runner.ts"
 import type { IdempotencyRuntime } from "./idempotency-lane/types.ts"
 import type { EffectLedgerRuntime } from "./ledger-types.ts"
 import { jsonLogger, type Logger } from "./logger.ts"
@@ -379,6 +379,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   /** @internal */
   readonly protoPoisoning: "reject" | "strip" | "ignore"
   /** @internal */
+  rejectMethodOverride: boolean
+  /** @internal */
   formOrigins: FormOrigins | undefined
   /** `trustBodyFraming`: mark every `app.fetch` request as runtime-framed (see ServerOptions). */
   private readonly trustBodyFraming: boolean
@@ -582,6 +584,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
     assertByteLimit(maxBodyBytes, "maxBodyBytes")
     this.protoPoisoning = options.protoPoisoning ?? "reject"
+    this.rejectMethodOverride = options.rejectMethodOverride ?? true
     this.formOrigins = options.formOrigins
     this.trustBodyFraming = options.trustBodyFraming ?? false
     this.validateHost = options.validateHost ?? false
@@ -1238,6 +1241,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         return this // idempotent: already applied
       }
       this.appliedPlugins.set(name, arg)
+    }
+    // By name, which every `@nifrajs/middleware` release registers: a new core must not refuse the
+    // requests an older plugin exists to rewrite.
+    if (typeof arg === "function" && name === "methodOverride") {
+      this.rejectMethodOverride = false
     }
     if (typeof arg === "function") {
       const evidence = assuranceDeclarationsOf(arg)
@@ -2074,6 +2082,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     }
     const fullPrefix = this.routePrefix + prefix
     const scope = new Server<EmptyRegistry, Ctx, HookOutput>(this.options)
+    scope.rejectMethodOverride = this.rejectMethodOverride
     scope.routePrefix = fullPrefix
     scope.inheritedStatics = { ...this.inheritedStatics, ...this.staticResponseHeaders?.record }
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Each source and destination hook array is selected by the same key.
@@ -2176,6 +2185,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         : scoped && source.onRequestHooks.length > 0
           ? servedBy(sourceRoutes)
           : undefined
+    // Unscoped hooks are app-wide, so a methodOverride() among them turns the check off here too.
+    if (!scoped && source.options.rejectMethodOverride !== false)
+      this.rejectMethodOverride &&= source.rejectMethodOverride
     this.onRequestHooks.push(...scopeHooks(source.onRequestHooks, inScope, 0))
     this.onNodeRequestHooks.push(...scopeHooks(source.onNodeRequestHooks, inScope, 0))
     this.nodeRequestHooksComplete &&= source.nodeRequestHooksComplete
@@ -2324,7 +2336,8 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       this.staticResponseHeaders !== undefined ||
       this.requestTimeoutMs !== 0 ||
       this.acceptInboundDeadlines ||
-      this.clientIpTrust !== undefined
+      this.clientIpTrust !== undefined ||
+      (this.rejectMethodOverride && hasMethodOverrideHeader(source))
     ) {
       return undefined
     }
