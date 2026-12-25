@@ -13,7 +13,7 @@ import { readBodyFramedNow, runtimeFramedJson } from "@nifrajs/kit/server/body-l
 import { NIFRA_PLATFORM_CLIENT_IP_DERIVED, resolveClientIp } from "@nifrajs/kit/server/client-ip"
 import { crossSiteFormRefused } from "@nifrajs/kit/server/form-origin"
 import { declaredHeaderNames, declaredHeaders, headerObjectOf } from "@nifrajs/kit/server/headers"
-import { isRoutableMethod, plainError } from "@nifrajs/kit/server/http"
+import { isRoutableMethod, plainError, urlPartsOf } from "@nifrajs/kit/server/http"
 import { guardParsedValue } from "@nifrajs/kit/server/proto-guard"
 import { queryObjectOf } from "@nifrajs/kit/server/query"
 import { fusedRespond, fusedRespondNoSet, toResponse } from "@nifrajs/kit/server/respond"
@@ -41,6 +41,7 @@ import type {
 } from "../internal/route-execution.ts"
 import { authenticateMount } from "../internal/route-program.ts"
 import type { Platform, RouteSchema } from "./context.ts"
+import { plainStaticResponse } from "./declarative-routes-core.ts"
 import {
   admitGated,
   attachHookSignal,
@@ -1461,6 +1462,42 @@ export function buildFusedLifecycleRunner<Ctx>(
   return start(beforeBodyStages, readBody)
 }
 
+/** True when the request carries a method-override header that could smuggle a different verb
+ * past proxies or middleware when `methodOverride()` is not explicitly installed. */
+export function hasMethodOverrideHeader(source: RequestSource): boolean {
+  // Returning before any header read spares GET/HEAD the runtime's `Headers` materialization.
+  const { method } = source
+  if (method === "GET" || method === "HEAD") return false
+  // An empty value names no method, and uWS cannot tell it from an absent header.
+  return Boolean(
+    headerOf(source, "x-http-method-override") ||
+      headerOf(source, "x-method-override") ||
+      headerOf(source, "x-http-method"),
+  )
+}
+
+/** True when the override header on this request has to be refused. A fixed reply that no hook or
+ * mount can touch is exempt: it runs no code, so the transport may answer it without reading one. */
+export function refusesOverride<Ctx>(state: RunnerHost<Ctx>, source: RequestSource): boolean {
+  if (!state.rejectMethodOverride || !hasMethodOverrideHeader(source)) return false
+  if (
+    state.onRequestHooks.length > 0 ||
+    state.onResponseHooks.length > 0 ||
+    state.onResponseFinalizedHooks.length > 0
+  )
+    return true
+  const { method } = source
+  const pathname = source.urlParts?.pathname ?? urlPartsOf(source.url).pathname
+  const route = state.catalog
+    .entries()
+    .find((r) => r.method === method && r.pattern.pattern === pathname)
+  return (
+    route === undefined ||
+    plainStaticResponse(route) === undefined ||
+    state.fetchMounts.some((mount) => mount.beforeRoutes && underMountPrefix(pathname, mount.path))
+  )
+}
+
 /** Run a route that has already been matched by the runtime or Nifra's portable router. */
 export function runMatched<Ctx, T>(
   state: RunnerHost<Ctx>,
@@ -1992,6 +2029,9 @@ export function fetchSource<Ctx>(
     state.onResponseHooks.length === 0 &&
     state.onResponseFinalizedHooks.length === 0
   ) {
+    if (refusesOverride(state, source)) {
+      return state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+    }
     return routeAndRun(
       state,
       source,
@@ -2043,18 +2083,20 @@ export function fetchMatched<Ctx>(
       fetchMatched(state, source, entry, params, platform, true),
     )
   }
-  const outcome = runMatched(
-    state,
-    source,
-    platform,
-    entry,
-    params,
-    undefined,
-    state.finalizeResponse,
-    state.wrapWebResponse,
-    state.webResponseTimeout,
-    true,
-  )
+  const outcome = refusesOverride(state, source)
+    ? state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+    : runMatched(
+        state,
+        source,
+        platform,
+        entry,
+        params,
+        undefined,
+        state.finalizeResponse,
+        state.wrapWebResponse,
+        state.webResponseTimeout,
+        true,
+      )
   if (state.onResponseHooks.length === 0 && state.onResponseFinalizedHooks.length === 0) {
     return outcome
   }
@@ -2087,16 +2129,18 @@ export function fetchMatchedHookedInner<Ctx>(
   params: Record<string, string>,
   platform: Platform<EnvOf<Ctx>>,
 ): MaybePromise<Response> {
-  const outcome = runWithOnRequest<Ctx, Response>(
-    state,
-    source,
-    trustedPlatform(state, source, platform),
-    state.finalizeResponse,
-    state.wrapWebResponse,
-    state.webResponseTimeout,
-    true,
-    { entry, params },
-  )
+  const outcome = refusesOverride(state, source)
+    ? state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+    : runWithOnRequest<Ctx, Response>(
+        state,
+        source,
+        trustedPlatform(state, source, platform),
+        state.finalizeResponse,
+        state.wrapWebResponse,
+        state.webResponseTimeout,
+        true,
+        { entry, params },
+      )
   return finishWebRequest(state, source, outcome)
 }
 
@@ -2124,6 +2168,9 @@ export function dispatch<Ctx, T>(
   onTimeout: () => T,
   webFast: boolean,
 ): MaybePromise<T> {
+  if (refusesOverride(state, source)) {
+    return wrapResponse(plainError(400, "method_override_not_allowed"))
+  }
   // Resolve the trust declaration into the platform's `clientIp` ONCE, here at the shared funnel, so
   // `c.clientIp` (and every hook/derive downstream) sees the derived caller. No config ⇒ the raw
   // socket peer the adapter supplied passes through untouched (a one-property no-op on the hot path).

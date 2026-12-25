@@ -31,6 +31,22 @@ const utf8Text = (body: Buffer): string =>
 
 const parseJson = (body: Buffer): unknown => JSON.parse(utf8Text(body))
 
+/** The names core refuses a write for. */
+const OVERRIDE_HEADERS: ReadonlySet<string> = new Set([
+  "x-http-method-override",
+  "x-method-override",
+  "x-http-method",
+])
+
+/** `[name, value, ...]`, every occurrence of a repeated header included. */
+const copyHeaders = (req: HttpRequest): string[] => {
+  const pairs: string[] = []
+  req.forEach((key, value) => {
+    pairs.push(key, value)
+  })
+  return pairs
+}
+
 /**
  * One request as `app.resolveNodeSource` reads it. The uWS request object is valid only until the
  * handler returns, so headers are read live while the app answers synchronously and copied out the
@@ -67,7 +83,7 @@ export class UwsSource {
   private req: HttpRequest | null
   private res: HttpResponse | null
   private peer: string | undefined
-  /** `[name, value, ...]`, copied out when the app goes asynchronous. */
+  /** `[name, value, ...]`, copied out when the app goes asynchronous, or earlier by {@link header}. */
   private captured: string[] | undefined
   private urlValue: string | undefined
   private headersValue: Headers | undefined
@@ -116,7 +132,14 @@ export class UwsSource {
 
   header(name: string): string | null {
     const lower = name.toLowerCase()
-    if (this.req !== null) return this.req.getHeader(lower) || null
+    if (this.req !== null) {
+      const value = this.req.getHeader(lower)
+      // uWS reads the first of a repeated header only, so an empty first one would hide the next.
+      if (value !== "" || this.channel === null || !OVERRIDE_HEADERS.has(lower)) {
+        return value || null
+      }
+      this.captured ??= copyHeaders(this.req)
+    }
     const pairs = this.captured
     if (pairs === undefined) return null
     let found: string | undefined
@@ -131,11 +154,7 @@ export class UwsSource {
 
   detach(): void {
     if (this.req === null) return
-    const pairs: string[] = []
-    this.req.forEach((key, value) => {
-      pairs.push(key, value)
-    })
-    this.captured = pairs
+    this.captured ??= copyHeaders(this.req)
     this.req = null
   }
 

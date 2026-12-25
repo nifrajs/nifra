@@ -28,7 +28,7 @@ import type { FusedWebRunner, RouteEntry } from "../internal/route-execution.ts"
 import { crossSiteFormRefused } from "./body-lane.ts"
 import type { Platform } from "./context.ts"
 import { createStaticResponse, plainStaticResponse } from "./declarative-routes-core.ts"
-import { fetchMatched, fetchMatchedHooked } from "./hot-runner.ts"
+import { fetchMatched, fetchMatchedHooked, refusesOverride } from "./hot-runner.ts"
 import { type PeerPlatform, PLATFORM_IDLE_TIMEOUT, PLATFORM_REQUEST } from "./request-context.ts"
 import { needsResolving, resolveDotSegments } from "./request-target.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
@@ -507,6 +507,10 @@ export function compileBunNativeHandler<Ctx>(
         }
   const nativeResponseHooks = state.onResponseHooks.length > 0 && state.bunNativeResponseHeadersOnly
   const runNative = (request: Request, params: Record<string, string>): MaybePromise<Response> => {
+    if (refusesOverride(state, request)) {
+      const refused = state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+      return nativeResponseHooks ? applyOnResponseAndFinalize(state, refused, request) : refused
+    }
     let outcome: MaybePromise<Response>
     try {
       outcome = capped!(

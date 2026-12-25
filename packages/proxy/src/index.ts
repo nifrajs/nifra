@@ -204,6 +204,13 @@ const CLIENT_IP_ALIASES: ReadonlySet<string> = new Set([
   "client-ip",
 ])
 
+/** An upstream that honors one of these would run a different method than the one this hop saw. */
+const METHOD_OVERRIDE: ReadonlySet<string> = new Set([
+  "x-http-method-override",
+  "x-method-override",
+  "x-http-method",
+])
+
 const EMPTY: ReadonlySet<string> = new Set()
 
 /**
@@ -230,7 +237,8 @@ function dropHeader(name: string, nominated: ReadonlySet<string>): boolean {
 /**
  * A request header dropped before the hop: it names the proxy (`host`, which the transport derives
  * from the target), is hop-by-hop / Connection-nominated / `proxy-*`, is `Expect` (the server in
- * front already answered the client's `100-continue`, and undici refuses the header outright), or is
+ * front already answered the client's `100-continue`, and undici refuses the header outright), is a
+ * method override, or is
  * forwarding metadata (`Forwarded`, any `X-Forwarded-*`, or a client-IP alias) that only explicit
  * proxy options may reintroduce. The single predicate both lanes filter through.
  */
@@ -241,7 +249,8 @@ function isDroppedRequestHeader(name: string, nominated: ReadonlySet<string>): b
     dropHeader(name, nominated) ||
     name === "forwarded" ||
     name.startsWith("x-forwarded-") ||
-    CLIENT_IP_ALIASES.has(name)
+    CLIENT_IP_ALIASES.has(name) ||
+    METHOD_OVERRIDE.has(name)
   )
 }
 
