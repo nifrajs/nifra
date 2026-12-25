@@ -614,3 +614,25 @@ test("c.set headers are read once, before the result is serialized", async () =>
     expect(await response.json()).toEqual({ ok: true })
   }
 })
+
+test("a status written by a header getter is the one sent", async () => {
+  for (const status of [201, 204]) {
+    const app = server()
+      .responseHeaders(DECLARED)
+      .get("/", (c) => {
+        Object.defineProperty(c.set.headers, "x-late", {
+          enumerable: true,
+          get: () => {
+            c.set.status = status
+            return "1"
+          },
+        })
+        return { ok: true }
+      })
+    const response = await app.fetch(new Request("http://localhost/"))
+    expect(response.status).toBe(status)
+    expect(response.headers.get("x-late")).toBe("1")
+    expect(response.headers.get("x-frame-options")).toBe("DENY")
+    expect(await response.text()).toBe(status === 204 ? "" : '{"ok":true}')
+  }
+})
