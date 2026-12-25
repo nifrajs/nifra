@@ -43,36 +43,35 @@ function uwsServesFixed(app: object): boolean {
 const fixed = staticResponse({ headers: { "x-fixed": "1" } })
 
 /** Everything a route can sit behind, as the app that holds it before the route is added. */
-const setups: Array<[string, (options?: ServerOptions) => object, boolean]> = [
-  ["a plain app", (o) => server(o), true],
-  ["onRequest", (o) => server(o).onRequest(() => {}), false],
-  ["onResponse", (o) => server(o).onResponse((response) => response), false],
-  ["onResponseFinalized", (o) => server(o).onResponseFinalized(() => {}), false],
-  ["responseHeaders", (o) => server(o).responseHeaders({ "x-policy": "1" }), false],
-  ["beforeHandle", (o) => server(o).beforeHandle(() => {}), false],
-  ["afterHandle", (o) => server(o).afterHandle(() => {}), false],
-  ["onError", (o) => server(o).onError(() => {}), false],
-  ["derive", (o) => server(o).derive(() => ({ a: 1 })), false],
-  ["decorate", (o) => server(o).decorate("a", 1), false],
+const setups: Array<[string, () => object, boolean]> = [
+  ["a plain app", () => server(), true],
+  ["onRequest", () => server().onRequest(() => {}), false],
+  ["onResponse", () => server().onResponse((response) => response), false],
+  ["onResponseFinalized", () => server().onResponseFinalized(() => {}), false],
+  ["responseHeaders", () => server().responseHeaders({ "x-policy": "1" }), false],
+  ["beforeHandle", () => server().beforeHandle(() => {}), false],
+  ["afterHandle", () => server().afterHandle(() => {}), false],
+  ["onError", () => server().onError(() => {}), false],
+  ["derive", () => server().derive(() => ({ a: 1 })), false],
+  ["decorate", () => server().decorate("a", 1), false],
   [
     "authenticate",
-    (o) =>
-      server(o).authenticate({
+    () =>
+      server().authenticate({
         id: "token",
         mode: "sync",
         run: () => (Math.random() > 2 ? authenticated({ id: "u" }) : rejected("unauthenticated")),
       }),
     false,
   ],
-  ["validateHost", (o) => server({ ...o, validateHost: true }), false],
-  ["normalizeTarget", (o) => server({ ...o, normalizeTarget: true }), false],
-  ["requestTimeoutMs", (o) => server({ ...o, requestTimeoutMs: 100 }), false],
-  ["acceptInboundDeadlines", (o) => server({ ...o, acceptInboundDeadlines: true }), false],
+  ["validateHost", () => server({ validateHost: true }), false],
+  ["normalizeTarget", () => server({ normalizeTarget: true }), false],
+  ["requestTimeoutMs", () => server({ requestTimeoutMs: 100 }), false],
+  ["acceptInboundDeadlines", () => server({ acceptInboundDeadlines: true }), false],
   [
     "admission",
-    (o) =>
+    () =>
       server({
-        ...o,
         admission: {
           admit: () => ({ admitted: false, response: new Response(null, { status: 429 }) }),
         },
@@ -99,19 +98,13 @@ describe("fixed-reply routes: uWS and Bun agree on every disqualifier", () => {
 
   test("a fixed POST follows the same disqualifiers", () => {
     for (const [name, setup, expected] of setups) {
-      // Override rejection is its own disqualifier for a POST, tested below.
-      const base = setup({ rejectMethodOverride: false })
+      const base = setup()
       const app: object = Reflect.apply(Reflect.get(base, "post"), base, ["/health", fixed])
       const listed = declarativeRoutes(viewOf(app)).some(
         (route) => route.method === "POST" && route.path === "/health",
       )
       expect(listed, name).toBe(expected)
     }
-  })
-
-  test("a fixed POST stays with the router while override headers are refused", () => {
-    const app = server().post("/health", fixed)
-    expect(declarativeRoutes(viewOf(app))).toEqual([])
   })
 
   test("a handler that is not fixed", () => {
@@ -303,7 +296,7 @@ describe("echoParam routes follow the same app-level disqualifiers", () => {
 
 describe("declarativeRoutes", () => {
   test("lists GET and POST fixed routes with their status and headers", () => {
-    const app = server({ rejectMethodOverride: false })
+    const app = server()
       .get("/", staticResponse())
       .get("/created", staticResponse({ status: 201, headers: { "x-a": "1" } }))
       .post("/user", staticResponse())

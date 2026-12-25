@@ -60,15 +60,39 @@ describe("rejectMethodOverride (default true)", () => {
     }
   })
 
-  test("refuses a POST to a fixed reply, which reads no headers itself", async () => {
-    const app = server().post("/empty", staticResponse())
+  test("answers a fixed POST reply that carries one, the same way on every lane", async () => {
+    const app = server().use(nodeDirect()).post("/empty", staticResponse())
     const running = app.listen(0, { hostname: "127.0.0.1" })
     try {
       const url = `http://127.0.0.1:${running.port}/empty`
-      expect((await fetch(url, override("POST"))).status).toBe(400)
-      expect((await fetch(url, { method: "POST" })).status).toBe(200)
+      expect((await fetch(url, override("POST"))).status).toBe(200)
+      expect((await app.fetch(new Request("http://t/empty", override("POST")))).status).toBe(200)
+      const outcome = await app.resolveNode(new Request("http://t/empty", override("POST")))
+      expect(outcome.kind === "response" ? outcome.response.status : outcome.status).toBe(200)
     } finally {
       await app.stop({ drainMs: 0 })
+    }
+  })
+
+  test("refuses it on a fixed reply that a hook or a mount can touch", async () => {
+    const hooked = server()
+      .onRequest(() => {})
+      .post("/empty", staticResponse())
+    const derived = server()
+      .derive(() => ({ a: 1 }))
+      .post("/empty", staticResponse())
+    const mounted = server()
+      .post("/empty", staticResponse())
+      .mount({ path: "/empty", app: { fetch: () => new Response("mount") } })
+    for (const app of [hooked, derived, mounted]) {
+      const running = app.listen(0, { hostname: "127.0.0.1" })
+      try {
+        const url = `http://127.0.0.1:${running.port}/empty`
+        expect((await fetch(url, override("POST"))).status).toBe(400)
+        expect((await app.fetch(new Request("http://t/empty", override("POST")))).status).toBe(400)
+      } finally {
+        await app.stop({ drainMs: 0 })
+      }
     }
   })
 

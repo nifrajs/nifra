@@ -35,7 +35,8 @@ export interface ServerOptions {
    * Actively reject inbound HTTP method-override headers (`x-http-method-override`,
    * `x-method-override`, `x-http-method`) with `400 method_override_not_allowed` so a reverse proxy
    * or downstream middleware cannot be tricked into tunneling a mutation through another method.
-   * `GET` and `HEAD` are not checked: a handler that forwards their headers upstream by hand has to
+   * A `staticResponse()` route that no hook or mount can touch is not
+   * checked: it runs no code. `GET` and `HEAD` are not checked either: a handler that forwards their headers upstream by hand has to
    * drop these three itself (`@nifrajs/proxy` does). Default `true`;
    * automatically disabled when `.use(methodOverride(...))` is installed, or set
    * `false` to opt out.

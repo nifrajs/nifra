@@ -14,8 +14,7 @@ import { parseHead, raw } from "./support.ts"
 const SKIP = new Set(["date", "connection", "keep-alive"])
 
 function makeApp() {
-  // With override rejection on, a fixed POST is answered through JS so its headers can be read.
-  return server({ rejectMethodOverride: false })
+  return server()
     .get("/ping", staticResponse({ headers: { "cache-control": "no-store", "x-fixed": "1" } }))
     .post("/ping", staticResponse())
     .get("/created", staticResponse({ status: 201 }))
