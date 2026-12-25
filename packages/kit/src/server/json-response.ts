@@ -118,6 +118,23 @@ function ownJsonValue(value: object, key: string): unknown {
   return typeof toJSON === "function" ? Reflect.apply(toJSON, value, [key]) : value
 }
 
+/**
+ * False only where `value` holds no primitive. With no `Symbol.toStringTag` in reach the tag is the
+ * internal slot's, whatever the prototype or realm. A boxed BigInt moved off its prototype tags as
+ * a plain object, the one wrapper this misses.
+ */
+const mayBeBoxed = (value: object): boolean => {
+  if (Array.isArray(value)) return false
+  try {
+    return (
+      Symbol.toStringTag in value || Object.prototype.toString.call(value) !== "[object Object]"
+    )
+  } catch {
+    // A proxy may refuse either question; native serialization asks neither, so probe instead.
+    return true
+  }
+}
+
 function normalizedJsonValue(
   value: unknown,
   key: string,
@@ -165,6 +182,9 @@ function normalizedJsonValue(
   if (typeof value === "undefined" || typeof value === "function" || typeof value === "symbol")
     return OMIT_JSON_VALUE
   if (typeof value === "bigint") throw new TypeError("Do not know how to serialize a BigInt")
+
+  // Each failed probe below throws, so skip them where no wrapper is possible.
+  if (!mayBeBoxed(value)) return normalizeJsonObject(value, budget, ancestors)
 
   // JSON.stringify unwraps primitive wrapper objects before writing them.
   try {
