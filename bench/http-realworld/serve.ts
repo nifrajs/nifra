@@ -17,6 +17,8 @@
  *
  *   bun run bench/http-realworld/serve.ts <nifra|hono|bun-native|*-body> <port>
  */
+import { hash } from "./body-hash.ts"
+
 const framework = process.argv[2]
 const port = Number(process.argv[3])
 
@@ -46,19 +48,6 @@ function isOrderBody(v: unknown): v is { sku: string; qty: number; note: string 
     "note" in v &&
     typeof v.note === "string"
   )
-}
-
-// djb2 over the serialized body - the body-observing middleware's "work" in the body-hash workload.
-// Deliberately cheap: the workload prices each framework's body-middleware TIER (how the bytes reach
-// the hook), not the hash itself.
-function hash(body: string | Uint8Array): string {
-  let h = 5381
-  if (typeof body === "string") {
-    for (let i = 0; i < body.length; i++) h = ((h << 5) + h + body.charCodeAt(i)) | 0
-  } else {
-    for (let i = 0; i < body.length; i++) h = ((h << 5) + h + body[i]!) | 0
-  }
-  return (h >>> 0).toString(16)
 }
 
 if (framework === "nifra") {
@@ -337,5 +326,3 @@ if (framework === "nifra") {
 } else {
   throw new Error(`unknown framework: ${framework ?? "(none)"}`)
 }
-
-export {}

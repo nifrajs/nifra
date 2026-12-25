@@ -44,6 +44,7 @@ import {
   roundOrder,
 } from "../rounds.ts"
 import { selectWorkloads } from "../selection.ts"
+import { hash as bodyHash } from "./body-hash.ts"
 
 const APP_DIR = Bun.env.BENCH_APP_DIR ?? "bench/http-realworld"
 const BUN_CORE_PRELOAD =
@@ -400,16 +401,6 @@ async function waitReady(base: string, timeoutMs: number): Promise<void> {
     await Bun.sleep(50)
   }
   throw new Error(`server at ${base} did not become ready within ${timeoutMs}ms`)
-}
-
-function bodyHash(value: string | Uint8Array): string {
-  let hash = 5381
-  if (typeof value === "string") {
-    for (let i = 0; i < value.length; i++) hash = ((hash << 5) + hash + value.charCodeAt(i)) | 0
-  } else {
-    for (let i = 0; i < value.length; i++) hash = ((hash << 5) + hash + value[i]!) | 0
-  }
-  return (hash >>> 0).toString(16)
 }
 
 async function probeWorkload(base: string, workload: Workload): Promise<void> {
