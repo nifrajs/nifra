@@ -3,6 +3,7 @@ import { methodOverride } from "../../middleware/src/method-override.ts"
 import { server, staticResponse } from "../src/index.ts"
 import { nodeDirect } from "../src/node-direct.ts"
 import { NODE_NATIVE_MOUNT, RESOLVE_NODE_MOUNT } from "../src/server/install.ts"
+import { defineIdentityPlugin } from "../src/server/server.ts"
 
 const HEADERS = ["x-http-method-override", "x-method-override", "x-http-method"]
 const override = (method: string, name = "x-http-method-override"): RequestInit => ({
@@ -146,6 +147,14 @@ describe("rejectMethodOverride (default true)", () => {
     expect(select("POST", {})).toBeDefined()
     expect(select("GET", sent)).toBeDefined()
     expect(select("POST", sent)).toBeUndefined()
+  })
+
+  test("knows methodOverride() by its name, as every @nifrajs/middleware release registers it", async () => {
+    const released = defineIdentityPlugin("methodOverride", (app) => app.onRequest(() => {}))
+    const app = server()
+      .use(released)
+      .post("/items", () => ({ ok: true }))
+    expect((await app.fetch(new Request("http://t/items", override("POST")))).status).toBe(200)
   })
 
   test("follows methodOverride() through a merge only where its hook is app-wide", async () => {

@@ -57,7 +57,7 @@ export function methodOverride(options: MethodOverrideOptions = {}): IdentityPlu
   if (header !== false && header.trim() === "") throw new Error("methodOverride: header is empty")
   if (query !== false && query.trim() === "") throw new Error("methodOverride: query is empty")
 
-  const plugin = defineRouterPlugin("methodOverride", (app) =>
+  return defineRouterPlugin("methodOverride", (app) =>
     app.onRequest((req) => {
       if (!sourceMethods.has(req.method.toUpperCase())) return undefined
 
@@ -83,6 +83,4 @@ export function methodOverride(options: MethodOverrideOptions = {}): IdentityPlu
       return method === req.method ? undefined : replacement(req, method)
     }),
   )
-  Object.defineProperty(plugin, Symbol.for("nifra.server.allowMethodOverride"), { value: true })
-  return plugin
 }

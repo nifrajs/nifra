@@ -1,6 +1,5 @@
 ---
 "@nifrajs/core": minor
-"@nifrajs/middleware": minor
 ---
 
 Method-override headers (`x-http-method-override`, `x-method-override`, `x-http-method`) on any

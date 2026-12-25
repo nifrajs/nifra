@@ -276,8 +276,6 @@ export type {
 
 let wsChanges = 0
 
-const ALLOW_METHOD_OVERRIDE = Symbol.for("nifra.server.allowMethodOverride")
-
 export { pathnameOf, urlPartsOf } from "@nifrajs/kit/server/http"
 export { plainValidationError } from "@nifrajs/kit/server/validation"
 export type {
@@ -1244,7 +1242,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       }
       this.appliedPlugins.set(name, arg)
     }
-    if (Reflect.get(arg, ALLOW_METHOD_OVERRIDE) === true) {
+    // By name, which every `@nifrajs/middleware` release registers: a new core must not refuse the
+    // requests an older plugin exists to rewrite.
+    if (typeof arg === "function" && name === "methodOverride") {
       this.rejectMethodOverride = false
     }
     if (typeof arg === "function") {
