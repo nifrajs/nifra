@@ -28,7 +28,7 @@ import type { FusedWebRunner, RouteEntry } from "../internal/route-execution.ts"
 import { crossSiteFormRefused } from "./body-lane.ts"
 import type { Platform } from "./context.ts"
 import { createStaticResponse, plainStaticResponse } from "./declarative-routes-core.ts"
-import { fetchMatched, fetchMatchedHooked } from "./hot-runner.ts"
+import { fetchMatched, fetchMatchedHooked, hasMethodOverrideHeader } from "./hot-runner.ts"
 import { type PeerPlatform, PLATFORM_IDLE_TIMEOUT, PLATFORM_REQUEST } from "./request-context.ts"
 import { needsResolving, resolveDotSegments } from "./request-target.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
@@ -333,7 +333,10 @@ export function buildBunNativeRoutes<Ctx>(
     if (
       mayUseStaticResponse &&
       staticResponse !== undefined &&
-      (method === "GET" || method === "HEAD" || method === "POST") &&
+      // A native reply reads no headers, so a POST that must be checked takes a compiled handler.
+      (method === "GET" ||
+        method === "HEAD" ||
+        (method === "POST" && !state.rejectMethodOverride)) &&
       // Bun 1.3 can misframe null-body status codes in its native static table.
       staticResponse.status !== 204 &&
       staticResponse.status !== 205 &&
@@ -424,6 +427,7 @@ export function compileBunNativeHandler<Ctx>(
       ? entry.bodyLimit
       : undefined
   const hasQuerySchema = entry.schema?.query !== undefined
+  const rejectOverride = state.rejectMethodOverride
   // For a fused GET or HEAD with zero or one route parameter, read the match from Bun and call
   // the plan directly when there's no framing, origin guard, deadline, or response hook to apply.
   if (
@@ -507,6 +511,10 @@ export function compileBunNativeHandler<Ctx>(
         }
   const nativeResponseHooks = state.onResponseHooks.length > 0 && state.bunNativeResponseHeadersOnly
   const runNative = (request: Request, params: Record<string, string>): MaybePromise<Response> => {
+    if (rejectOverride && hasMethodOverrideHeader(request)) {
+      const refused = state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+      return nativeResponseHooks ? applyOnResponseAndFinalize(state, refused, request) : refused
+    }
     let outcome: MaybePromise<Response>
     try {
       outcome = capped!(

@@ -42,6 +42,7 @@ export interface ServerView {
   sealed: boolean
   readonly validateHost: boolean
   readonly normalizeTarget: boolean
+  readonly rejectMethodOverride: boolean
   readonly requestTimeoutMs: number
   readonly acceptInboundDeadlines: boolean
   readonly capacityGate: unknown
@@ -177,6 +178,8 @@ export function declarativeRoutes(server: ServerView): DeclarativeRoute[] {
   for (const route of all) {
     const { method } = route
     if (method !== "GET" && method !== "POST") continue
+    // A fixed reply reads no headers, so a POST that must be checked stays with the router.
+    if (method === "POST" && server.rejectMethodOverride) continue
     const reply = plainStaticResponse(route)
     const param = reply === undefined && method === "GET" ? plainEchoParam(route) : undefined
     if (

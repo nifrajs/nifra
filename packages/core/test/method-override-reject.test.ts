@@ -1,0 +1,103 @@
+import { describe, expect, test } from "bun:test"
+import { methodOverride } from "../../middleware/src/method-override.ts"
+import { server, staticResponse } from "../src/index.ts"
+import { nodeDirect } from "../src/node-direct.ts"
+import { NODE_NATIVE_MOUNT, RESOLVE_NODE_MOUNT } from "../src/server/install.ts"
+
+const HEADERS = ["x-http-method-override", "x-method-override", "x-http-method"]
+const override = (method: string, name = "x-http-method-override"): RequestInit => ({
+  method,
+  headers: { [name]: "DELETE" },
+})
+
+describe("rejectMethodOverride (default true)", () => {
+  test("refuses each override header on fetch(), listen(), and resolveNode()", async () => {
+    const app = server()
+      .use(nodeDirect())
+      .post("/items", () => ({ ok: true }))
+    const refused = { ok: false, error: "method_override_not_allowed" }
+
+    for (const header of HEADERS) {
+      const res = await app.fetch(new Request("http://t/items", override("POST", header)))
+      expect(res.status, header).toBe(400)
+      expect(await res.json(), header).toEqual(refused)
+
+      const outcome = await app.resolveNode(new Request("http://t/items", override("POST", header)))
+      expect(outcome.kind === "response" ? outcome.response.status : outcome.status).toBe(400)
+    }
+
+    const running = app.listen(0, { hostname: "127.0.0.1" })
+    try {
+      const res = await fetch(`http://127.0.0.1:${running.port}/items`, override("POST"))
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual(refused)
+    } finally {
+      await app.stop({ drainMs: 0 })
+    }
+  })
+
+  test("serves GET and HEAD that carry an override header", async () => {
+    // Both Bun native lanes: the direct one (at most one param) and the general one.
+    const app = server()
+      .use(nodeDirect())
+      .get("/items/:id", (c) => ({ id: c.params.id }))
+      .get("/pairs/:a/:b", (c) => ({ a: c.params.a }))
+
+    const running = app.listen(0, { hostname: "127.0.0.1" })
+    try {
+      for (const method of ["GET", "HEAD"]) {
+        for (const path of ["/items/1", "/pairs/1/2"]) {
+          const init = override(method)
+          expect((await app.fetch(new Request(`http://t${path}`, init))).status).toBe(200)
+          const res = await fetch(`http://127.0.0.1:${running.port}${path}`, init)
+          expect(res.status, `${method} ${path} listen`).toBe(200)
+        }
+      }
+      const outcome = await app.resolveNode(new Request("http://t/items/1", override("GET")))
+      expect(outcome.kind === "response" ? outcome.response.status : outcome.status).toBe(200)
+    } finally {
+      await app.stop({ drainMs: 0 })
+    }
+  })
+
+  test("refuses a POST to a fixed reply, which reads no headers itself", async () => {
+    const app = server().post("/empty", staticResponse())
+    const running = app.listen(0, { hostname: "127.0.0.1" })
+    try {
+      const url = `http://127.0.0.1:${running.port}/empty`
+      expect((await fetch(url, override("POST"))).status).toBe(400)
+      expect((await fetch(url, { method: "POST" })).status).toBe(200)
+    } finally {
+      await app.stop({ drainMs: 0 })
+    }
+  })
+
+  test("keeps a proxy's Node native lane for every request but a refused one", () => {
+    const handler = Object.assign(() => new Response(), { [NODE_NATIVE_MOUNT]: () => {} })
+    const app = server({ requestTimeoutMs: 0 }).mountFetch("/up", handler)
+    const select = (method: string, headers: Record<string, string>): unknown =>
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the lane reads only these three members of the source.
+      app[RESOLVE_NODE_MOUNT]({
+        method,
+        url: "http://t/up/x",
+        header: (name: string) => headers[name] ?? null,
+      } as never)
+    const sent = { "x-method-override": "DELETE" }
+
+    expect(select("POST", {})).toBeDefined()
+    expect(select("GET", sent)).toBeDefined()
+    expect(select("POST", sent)).toBeUndefined()
+  })
+
+  test("is off when methodOverride() is installed, in a group too, or when opted out", async () => {
+    const overridden = server()
+      .use(methodOverride())
+      .delete("/items", () => ({ deleted: true }))
+      .group("/g", (g) => g.post("/items", () => ({ ok: true })))
+    const res = await overridden.fetch(new Request("http://t/items", override("POST")))
+    expect(await res.json()).toEqual({ deleted: true })
+
+    const optedOut = server({ rejectMethodOverride: false }).post("/items", () => ({ ok: true }))
+    expect((await optedOut.fetch(new Request("http://t/items", override("POST")))).status).toBe(200)
+  })
+})

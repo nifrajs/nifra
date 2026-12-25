@@ -413,7 +413,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 74,550, typebox-form 79,521, web-client 29,163. Each takes the next 0.1 KiB step.
   // An empty path reaching a root wildcard beside `/`: valibot 44,985 B, typebox-form 79,581,
   // web-client 29,220.
-  "nifra-bare": 43.1,
+  // Method-override rejection (Bun 1.5.0): bare 44,292 B, idempotency 48,936, effect-ledger 46,148,
+  // sse 45,137, mcp 44,530, valibot 45,249, typebox-t 74,906, typebox-form 79,881.
+  "nifra-bare": 43.3,
   // Owned request-body cancellation and the gate's error boundary: 40,086 -> 40,337 B (Bun 1.4.3).
   // Resident-text single-use guard: measured 40,868 / 36,694 / 37,287 B for idempotency / MCP / SSE.
   // Add 0.05 KiB only to the three caps the security fix crosses.
@@ -446,11 +448,11 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // A synchronous body continuation that throws rejects the lane's promise: idempotency 47,113 B.
   // Merging a derive result by key on Bun (Bun 1.5.0): idempotency 48,234 B, valibot 44,558 B,
   // typebox-t 74,157 B and typebox-form 79,094 B; each takes the next 0.1 KiB step.
-  "nifra-idempotency": 47.6,
+  "nifra-idempotency": 47.8,
   // The router's dynamic-match admission window: effect-ledger 44,167 B, mcp 42,403 B, sse 43,010 B and
   // typebox-t 71,587 B (Bun 1.4.4), each the next 0.1 KiB step. Interleaved hot dynamic paths: 10 -> 33 M finds/s.
   // Linear-time JWT redaction pattern: effect-ledger 44,546 B (Bun 1.4.4), 2 B over the 43.5 cap.
-  "nifra-effect-ledger": 44.9,
+  "nifra-effect-ledger": 45.1,
   // The same `listen()` disposal crossed the mcp and sse caps (41,496 B and 42,097 B on the first cut,
   // Bun 1.4.4). Each takes the next 0.1 KiB step.
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): mcp 42,814 B.
@@ -458,19 +460,19 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // mcp 43,845 B and typebox-t 74,265 B (Bun 1.5.0), each the next 0.1 KiB step.
   // The router tree together with the edge middleware moves (Bun 1.5.0): bare 44,081 B,
   // idempotency 48,707 B, effect-ledger 45,942 B, sse 44,897 B, mcp 44,325 B, typebox-t 74,682 B.
-  "nifra-mcp": 43.3,
+  "nifra-mcp": 43.5,
   // The kernel's idempotency gate dispatch: 36,758 -> 36,764 B, over a 3.6 B margin (Bun 1.4.3).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
-  "nifra-sse": 43.9,
+  "nifra-sse": 44.1,
   // Suppressing custom error names in production brings this row to 43,113 B (Bun 1.4.4).
   // Spelling out the request-target path characters: valibot 44,340 B (Bun 1.4.5).
-  "nifra-valibot": 44,
+  "nifra-valibot": 44.2,
   // Merged ordinary-input and own-only TypeBox validation: 69,894 B measured for typebox-t (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): typebox-t 71,993 B.
   // Closure checks for runtimes that cannot run generated code at speed: typebox-t 73,735 B (Bun 1.5.0).
-  "nifra-typebox-t": 73.0,
+  "nifra-typebox-t": 73.2,
   // t.integer() bounded to the safe-integer range: typebox-form 68,734 -> 68,765 B (Bun 1.4.4).
   // A derive result that cannot be merged answered through the fused lanes' error path, and a JSON
   // body continuation run outside the parse guard: typebox-form 73,082 -> 73,119 B (Bun 1.4.4); only
@@ -478,7 +480,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // Merged ordinary-input and own-only validation measured 74,897 B for TypeBox-form (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox-form variant.
   // The same closure checks: typebox-form 78,670 B (Bun 1.5.0).
-  "nifra-typebox-form": 77.8,
+  "nifra-typebox-form": 78.1,
   "nifra-agent-review": 5.2,
   // An intercept boundary keeps the page and its target apart (reloads, cache, actions, form owner,
   // closeBoundary): 16,559 -> 17,437 B; a revalidation's terminal status renders its status route:

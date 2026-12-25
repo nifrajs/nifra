@@ -1461,6 +1461,19 @@ export function buildFusedLifecycleRunner<Ctx>(
   return start(beforeBodyStages, readBody)
 }
 
+/** True when the request carries a method-override header that could smuggle a different verb
+ * past proxies or middleware when `methodOverride()` is not explicitly installed. */
+export function hasMethodOverrideHeader(source: RequestSource): boolean {
+  // Returning before any header read spares GET/HEAD the runtime's `Headers` materialization.
+  const { method } = source
+  if (method === "GET" || method === "HEAD") return false
+  return (
+    headerOf(source, "x-http-method-override") !== null ||
+    headerOf(source, "x-method-override") !== null ||
+    headerOf(source, "x-http-method") !== null
+  )
+}
+
 /** Run a route that has already been matched by the runtime or Nifra's portable router. */
 export function runMatched<Ctx, T>(
   state: RunnerHost<Ctx>,
@@ -1992,6 +2005,9 @@ export function fetchSource<Ctx>(
     state.onResponseHooks.length === 0 &&
     state.onResponseFinalizedHooks.length === 0
   ) {
+    if (state.rejectMethodOverride && hasMethodOverrideHeader(source)) {
+      return state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+    }
     return routeAndRun(
       state,
       source,
@@ -2043,18 +2059,21 @@ export function fetchMatched<Ctx>(
       fetchMatched(state, source, entry, params, platform, true),
     )
   }
-  const outcome = runMatched(
-    state,
-    source,
-    platform,
-    entry,
-    params,
-    undefined,
-    state.finalizeResponse,
-    state.wrapWebResponse,
-    state.webResponseTimeout,
-    true,
-  )
+  const outcome =
+    state.rejectMethodOverride && hasMethodOverrideHeader(source)
+      ? state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+      : runMatched(
+          state,
+          source,
+          platform,
+          entry,
+          params,
+          undefined,
+          state.finalizeResponse,
+          state.wrapWebResponse,
+          state.webResponseTimeout,
+          true,
+        )
   if (state.onResponseHooks.length === 0 && state.onResponseFinalizedHooks.length === 0) {
     return outcome
   }
@@ -2087,16 +2106,19 @@ export function fetchMatchedHookedInner<Ctx>(
   params: Record<string, string>,
   platform: Platform<EnvOf<Ctx>>,
 ): MaybePromise<Response> {
-  const outcome = runWithOnRequest<Ctx, Response>(
-    state,
-    source,
-    trustedPlatform(state, source, platform),
-    state.finalizeResponse,
-    state.wrapWebResponse,
-    state.webResponseTimeout,
-    true,
-    { entry, params },
-  )
+  const outcome =
+    state.rejectMethodOverride && hasMethodOverrideHeader(source)
+      ? state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+      : runWithOnRequest<Ctx, Response>(
+          state,
+          source,
+          trustedPlatform(state, source, platform),
+          state.finalizeResponse,
+          state.wrapWebResponse,
+          state.webResponseTimeout,
+          true,
+          { entry, params },
+        )
   return finishWebRequest(state, source, outcome)
 }
 
@@ -2124,6 +2146,9 @@ export function dispatch<Ctx, T>(
   onTimeout: () => T,
   webFast: boolean,
 ): MaybePromise<T> {
+  if (state.rejectMethodOverride && hasMethodOverrideHeader(source)) {
+    return wrapResponse(plainError(400, "method_override_not_allowed"))
+  }
   // Resolve the trust declaration into the platform's `clientIp` ONCE, here at the shared funnel, so
   // `c.clientIp` (and every hook/derive downstream) sees the derived caller. No config ⇒ the raw
   // socket peer the adapter supplied passes through untouched (a one-property no-op on the hot path).

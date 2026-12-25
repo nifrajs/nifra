@@ -42,7 +42,7 @@ describe("staticResponse", () => {
   })
 
   test("installs a bodyless POST Response in Bun's route table", async () => {
-    const app = server().post("/empty", staticResponse())
+    const app = server({ rejectMethodOverride: false }).post("/empty", staticResponse())
     const direct = nativeRoutes(app)?.["/empty"]?.POST
 
     expect(direct).toBeInstanceOf(Response)

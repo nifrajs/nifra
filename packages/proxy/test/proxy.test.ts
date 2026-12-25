@@ -121,6 +121,22 @@ describe("createProxy()", () => {
     expect(seen?.path.endsWith("evil.example/steal")).toBe(true)
   })
 
+  test("does not forward method-override headers", async () => {
+    const proxy = createProxy({ upstream: ORIGIN })
+    respond = () => new Response("ok")
+    const names = ["x-http-method-override", "x-method-override", "x-http-method"]
+    for (const method of ["GET", "POST"]) {
+      await proxy(
+        new Request("http://edge.test/x", {
+          method,
+          headers: Object.fromEntries(names.map((name) => [name, "DELETE"])),
+        }),
+      )
+      expect(seen?.method).toBe(method)
+      for (const name of names) expect(seen?.headers[name], name).toBeUndefined()
+    }
+  })
+
   test("strips hop-by-hop and Connection-nominated request headers (CVE-2026-33805 / CVE-2026-71849 class)", async () => {
     const proxy = createProxy({ upstream: ORIGIN })
     respond = () => new Response("ok")
