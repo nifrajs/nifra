@@ -36,7 +36,7 @@ jobs:
       ROUNDS: ${{ inputs.rounds || '5' }}
       CONCURRENCIES: "64,256,512"
       DURATION: 15s
-      FRAMEWORKS: c/apex javascript/morojs-engine javascript/morojs javascript/nifra-node-rust
+      FRAMEWORKS: c/apex javascript/morojs-engine javascript/morojs javascript/nifra-node-rust javascript/nifra-next
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -48,6 +48,25 @@ jobs:
         with:
           ruby-version: "4.0.10"
           bundler-cache: true
+
+      # nifra-next: the published entry with its addon replaced by one built from main, on the
+      # same Debian release as the node image the harness runs it in.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nifrajs/nifra
+          ref: main
+          path: nifra-src
+          persist-credentials: false
+
+      - name: Build the Rust addon from main
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/nifra-src:/src" -w /src rust:1-trixie \
+            cargo build --release --locked -p nifra-napi --manifest-path native/nifra-engine/Cargo.toml
+          cp -r javascript/nifra-node-rust javascript/nifra-next
+          cp nifra-src/native/nifra-engine/target/release/libnifra_napi.so javascript/nifra-next/addon.node
+          git -C nifra-src rev-parse HEAD > "$RUNNER_TEMP/nifra-main-sha"
+          sudo rm -rf nifra-src
 
       - name: Install zrk
         run: |
@@ -62,6 +81,7 @@ jobs:
           mkdir -p bench-out
           {
             date -u +%FT%TZ
+            printf 'nifra-next=%s\n' "$(cat "$RUNNER_TEMP/nifra-main-sha")"
             uname -srm
             zrk --version 2>&1 | head -1 || true
             lscpu
@@ -76,6 +96,7 @@ jobs:
           set -euo pipefail
           export SERVER_CPUS="$SERVER" LOAD_CPUS="$LOAD"
           bundle exec rake config
+          printf '\nCOPY addon.node /opt/addon.node\nENV NIFRA_RUST_ENGINE_PATH=/opt/addon.node\n' >> javascript/nifra-next/.Dockerfile.node
           read -r -a frameworks <<< "$FRAMEWORKS"
           count=${#frameworks[@]}
           for ((round = 0; round < ROUNDS; round++)); do
