@@ -42,6 +42,14 @@ jobs:
           sudo apt-get install -y wrk strace linux-tools-common "linux-tools-$(uname -r)"
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.yama.ptrace_scope=0
 
+      - name: Install zrk
+        run: |
+          curl -fsSLO https://github.com/zoxy-io/zrk/releases/download/v3.1.0/zrk-3.1.0-x86_64-linux.tar.gz
+          echo "e9c413ab227a0c32a50041ad45d764ef79c27a8d9664f3c5b80e9b4d7f07bd77  zrk-3.1.0-x86_64-linux.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zrk"
+          tar xzf zrk-3.1.0-x86_64-linux.tar.gz -C "$RUNNER_TEMP/zrk"
+          sudo install -m 755 "$(find "$RUNNER_TEMP/zrk" -type f -name zrk | head -1)" /usr/local/bin/zrk
+
       - name: Fetch and build the three servers
         # Outside the checkout: the repository's workspace globs would claim apps/nifra.
         run: |

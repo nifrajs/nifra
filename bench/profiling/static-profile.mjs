@@ -23,6 +23,7 @@ const ROUTES = [
 ]
 const url = (route) => `http://127.0.0.1:3000${route.path}`
 mkdirSync(OUT, { recursive: true })
+writeFileSync(join(OUT, "online"), "0\n")
 
 function output(command, args) {
   return new Promise((done, fail) => {
@@ -52,7 +53,12 @@ const alive = (pid) =>
 
 async function withServer(target, extra, body) {
   const { cmd, env } = SERVERS[target]
-  const child = spawn("taskset", ["-c", "0", ...cmd], {
+  const argv =
+    target === "apex"
+      ? ["sudo", "unshare", "-m", "sh", "-c",
+          `mount --bind ${join(OUT, "online")} /sys/devices/system/cpu/online && exec taskset -c 0 ./simple`]
+      : ["taskset", "-c", "0", ...cmd]
+  const child = spawn(argv[0], argv.slice(1), {
     cwd: join(APPS, target),
     env: { ...process.env, NODE_ENV: "production", ...env, ...extra },
     stdio: ["ignore", "inherit", "inherit"],
@@ -71,27 +77,35 @@ async function withServer(target, extra, body) {
       await sleep(100)
     }
     await sleep(1500)
-    pids = tree(child.pid)
+    pids =
+      target === "apex"
+        ? [Number(execFileSync("pgrep", ["-x", "simple"], { encoding: "utf8" }).trim())]
+        : tree(child.pid)
     return await body(pids)
   } finally {
-    child.kill("SIGTERM")
+    if (target === "apex") execFileSync("sudo", ["pkill", "-TERM", "-x", "simple"])
+    else child.kill("SIGTERM")
     const deadline = Date.now() + 5000
     while (pids.some(alive) && Date.now() < deadline) await sleep(100)
-    for (const pid of pids.filter(alive)) process.kill(pid, "SIGKILL")
+    for (const pid of pids.filter(alive)) execFileSync("sudo", ["kill", "-KILL", `${pid}`])
     await sleep(500)
   }
 }
 
+// The benchmark's own load generator and arguments.
 async function wrk(route, seconds) {
-  const text = await output("taskset", [
-    "-c", "1-3", "wrk", "-t3", "-c64", `-d${seconds}s`,
-    "-s", join(LOAD, ".load_scripts", route.script), url(route), LOAD,
+  const file = join(OUT, "zrk.json")
+  await output("taskset", [
+    "-c", "1-3", "zrk", "--plain", "--closed", "-t", "3",
+    "--connections", "64", "--duration", `${seconds}s`, "--timeout", "8s", "--format", "json",
+    "--method", route.path === "/" ? "GET" : "POST",
+    "--script", join(LOAD, ".load_scripts", route.script),
+    "--output", file, url(route), LOAD,
   ])
-  if (/Non-2xx|Socket errors/.test(text)) throw new Error(`wrk saw errors:\n${text}`)
-  return {
-    requests: Number(/(\d+) requests in/.exec(text)[1]),
-    rps: Number(/Requests\/sec:\s+([\d.]+)/.exec(text)[1]),
-  }
+  const data = JSON.parse(readFileSync(file, "utf8"))
+  const errors = Object.values(data.errors ?? {}).reduce((a, b) => a + b, 0)
+  if (errors > 0) throw new Error(`zrk saw errors: ${JSON.stringify(data.errors)}`)
+  return { requests: data.requests, rps: data.achieved_rate }
 }
 
 const median = (values) => {
@@ -140,13 +154,14 @@ for (const route of ROUTES) {
     await withServer(target, {}, async (pids) => {
       await wrk(route, 2)
       const file = join(OUT, `strace-${target}-${route.slug}.txt`)
-      const strace = spawn("strace", ["-f", "-c", "-o", file, ...pids.flatMap((p) => ["-p", `${p}`])], {
+      const strace = spawn("sudo", ["strace", "-f", "-c", "-o", file, ...pids.flatMap((p) => ["-p", `${p}`])], {
         stdio: ["ignore", "ignore", "inherit"],
       })
       await sleep(1000)
       const { requests } = await wrk(route, 3)
-      strace.kill("SIGINT")
+      execFileSync("sudo", ["pkill", "-INT", "-x", "strace"])
       await new Promise((done) => strace.once("exit", done))
+      execFileSync("sudo", ["chmod", "a+rw", file])
       writeFileSync(file, `requests during trace: ${requests}\n${readFileSync(file, "utf8")}`)
     })
   }
