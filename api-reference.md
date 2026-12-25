@@ -8771,6 +8771,16 @@ _No named exports (side-effect entrypoint)._
 - **schemaToBlood** _(function)_ - `schemaToBlood: (name: string, input: BloodSchemaInput) => string`
   Generates a Blood `@derive(std.Json, Eq)` struct/enum/type definition for a single schema.
 
+### `@nifrajs/web-blood/handlers`
+
+- **BloodBytesHandler** _(type)_ - `type BloodBytesHandler = (input: Uint8Array) => Uint8Array`
+- **BloodHandlers** _(interface)_ - `interface BloodHandlers`
+- **BloodHandlersOptions** _(interface)_ - `interface BloodHandlersOptions`
+  Server handlers written in Blood and compiled to WebAssembly. The host copies the input into the guest and the reply out of it; the guest gets no imports, so it has no I/O, clock or randomness.
+- **BloodJsonHandler** _(type)_ - `type BloodJsonHandler<I, O> = (input: I) => O`
+- **loadBloodHandlers** _(function)_ - `loadBloodHandlers: (source: WebAssembly.Module | BufferSource, options?: BloodHandlersOptions) => Promise<BloodHandlers>`
+  Compiles a Blood module once and runs its exported handlers.
+
 ### `@nifrajs/web-blood/islands`
 
 - **BloodIslandOptions** _(interface)_ - `interface BloodIslandOptions`

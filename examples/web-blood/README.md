@@ -1,6 +1,6 @@
 # `@nifrajs/web-blood` Example
 
-A counter island written in [Blood](https://github.com/anomalyco/blood) 0.0.19 that hydrates
+A counter island written in [Blood](https://github.com/anomalyco/blood) 0.0.23 that hydrates
 server-rendered HTML.
 
 ## Files
@@ -13,7 +13,7 @@ server-rendered HTML.
 
 ## Run
 
-Needs Blood 0.0.19, Clang 16+ and `wasm-ld`. Set `BLOOD` when `blood` is not on `PATH`.
+Needs Blood 0.0.23, Clang 16+ and `wasm-ld`. Set `BLOOD` when `blood` is not on `PATH`.
 
 ```sh
 bun run build.ts

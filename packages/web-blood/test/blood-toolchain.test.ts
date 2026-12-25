@@ -3,11 +3,14 @@ import { describe, expect, test } from "bun:test"
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { contractsSource } from "../../../examples/blood-handlers/schemas.ts"
 import { generateBloodRouteContracts, type JsonSchemaNode } from "../src/contracts.ts"
+import { loadBloodHandlers } from "../src/handlers.ts"
 import { buildBloodWasmCommand } from "../src/plugin.ts"
 
 const blood = process.env.BLOOD ?? ""
 const example = join(import.meta.dir, "../../../examples/web-blood")
+const handlersExample = join(import.meta.dir, "../../../examples/blood-handlers")
 
 function run(args: readonly string[], cwd: string): void {
   const result = Bun.spawnSync([blood, ...args], { cwd })
@@ -23,7 +26,42 @@ function inTemporaryDir(body: (dir: string) => void): void {
   }
 }
 
+test("the handler example's contracts match its schemas", async () => {
+  const committed = await Bun.file(join(handlersExample, "src/contracts.blood")).text()
+  expect(committed).toBe(contractsSource())
+})
+
 describe.skipIf(blood === "")("real Blood toolchain", () => {
+  test("the handler example builds without imports and answers", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nifra-blood-"))
+    try {
+      cpSync(join(handlersExample, "package.blood"), join(dir, "package.blood"))
+      cpSync(join(handlersExample, "src"), join(dir, "src"), { recursive: true })
+      const plan = buildBloodWasmCommand({
+        manifestPath: join(dir, "package.blood"),
+        packageName: "nifra-blood-pricing",
+      })
+      run(plan.checkArgs, plan.cwd)
+      run(plan.buildArgs, plan.cwd)
+
+      const handlers = await loadBloodHandlers(await Bun.file(plan.outputWasmPath).bytes())
+      const quote = handlers.json<unknown, unknown>("quote")
+      expect(quote({ lines: [{ cents: 60_000, qty: 2 }] })).toEqual({
+        total_cents: 108_000,
+        discount_cents: 12_000,
+      })
+      let rejected: unknown
+      try {
+        quote({ lines: [{ cents: -1, qty: 1 }] })
+      } catch (thrown) {
+        rejected = thrown
+      }
+      expect(rejected).toHaveProperty("status", 400)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 300_000)
+
   test("the planned commands build the example with the guest ABI", () => {
     inTemporaryDir((dir) => {
       cpSync(join(example, "package.blood"), join(dir, "package.blood"))

@@ -2359,6 +2359,12 @@
     "signature": "export interface BloodAdapterOptions extends RustAdapterOptions, WasmUrlOptions {\n}"
   },
   {
+    "name": "BloodBytesHandler",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type BloodBytesHandler = (input: Uint8Array) => Uint8Array;"
+  },
+  {
     "name": "BloodClientEntry",
     "kind": "interface",
     "package": "@nifrajs/web-blood",
@@ -2384,16 +2390,35 @@
     "signature": "export interface BloodEffectViolation {\n    readonly effect: string;\n    readonly line: number;\n}"
   },
   {
+    "name": "BloodHandlers",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodHandlers {\n    bytes(name: string): BloodBytesHandler;\n    /** The type arguments are not checked at run time: keep them in step with the guest's structs. */\n    json<I, O>(name: string): BloodJsonHandler<I, O>;\n}"
+  },
+  {
+    "name": "BloodHandlersOptions",
+    "kind": "interface",
+    "package": "@nifrajs/web-blood",
+    "signature": "export interface BloodHandlersOptions {\n    /** A longer input is refused with 413. Default 1 MiB. */\n    readonly maxInputBytes?: number;\n    /** Default 1 MiB. */\n    readonly maxOutputBytes?: number;\n    /**\n     * A guest whose memory has grown past this is replaced after the call, since WASM memory never\n     * shrinks. Default 64 MiB.\n     */\n    readonly maxMemoryBytes?: number;\n}",
+    "doc": "/**\n * Server handlers written in Blood and compiled to WebAssembly. The host copies the input into the\n * guest and the reply out of it; the guest gets no imports, so it has no I/O, clock or randomness.\n *\n * Guest export: `(input: [u8], mut out: [u8]) -> i32`. `n >= 0` is the reply length, written only\n * when it fits `out`; `-400..-599` rejects the request with that status.\n */"
+  },
+  {
     "name": "BloodIslandOptions",
     "kind": "interface",
     "package": "@nifrajs/web-blood",
     "signature": "export interface BloodIslandOptions extends WasmUrlOptions, PropsValidationOptions {\n    /** Stable island identifier (e.g. `\"counter\"`). */\n    readonly name: string;\n    /** Public URL of the compiled Blood `.wasm` module (must pass `isAllowedWasmUrl`). */\n    readonly wasmUrl: string;\n    /** When to download and hydrate the Blood island (default `\"visible\"`). */\n    readonly strategy?: IslandStrategy;\n    /** JSON-serializable initial props validated before SSR serialization and hydration. */\n    readonly props?: unknown;\n    /** Server-rendered semantic HTML shown immediately before WASM hydrates. */\n    readonly children?: RustRenderResult;\n}"
   },
   {
+    "name": "BloodJsonHandler",
+    "kind": "type",
+    "package": "@nifrajs/web-blood",
+    "signature": "export type BloodJsonHandler<I, O> = (input: I) => O;"
+  },
+  {
     "name": "BloodPluginOptions",
     "kind": "interface",
     "package": "@nifrajs/web-blood",
-    "signature": "export interface BloodPluginOptions {\n    /** Path to the Blood package manifest (`package.blood` or `workspace.blood`). */\n    readonly manifestPath: string;\n    /** Blood package or target name (e.g. `\"nifra-blood-counter\"`). */\n    readonly packageName: string;\n    /** Build profile (`\"debug\"` for fast dev rebuilds, `\"release\"` for isolated DB + `wasm-opt -Oz`). */\n    readonly profile?: \"debug\" | \"release\";\n    /** Public base URL where built `.wasm` assets are served (default `\"/assets\"`). */\n    readonly publicBase?: string;\n    /** Whether to run `wasm-opt -Oz` on release builds (default `true`). */\n    readonly optimizeWasm?: boolean;\n    /**\n     * Custom `--db` store directory. Release builds default to an isolated directory\n     * (`<manifestDir>/.nifra-blood-release-db`); a relative path is read from the manifest directory, so untrusted repo `.blood/` caches are never reused.\n     */\n    readonly dbPath?: string;\n    /** Optional pinned Blood compiler version (e.g. `\"0.0.19\"`) validated before compiling. */\n    readonly compilerVersion?: string;\n}",
+    "signature": "export interface BloodPluginOptions {\n    /** Path to the Blood package manifest (`package.blood` or `workspace.blood`). */\n    readonly manifestPath: string;\n    /** Blood package or target name (e.g. `\"nifra-blood-counter\"`). */\n    readonly packageName: string;\n    /** Build profile (`\"debug\"` for fast dev rebuilds, `\"release\"` for isolated DB + `wasm-opt -Oz`). */\n    readonly profile?: \"debug\" | \"release\";\n    /** Public base URL where built `.wasm` assets are served (default `\"/assets\"`). */\n    readonly publicBase?: string;\n    /** Whether to run `wasm-opt -Oz` on release builds (default `true`). */\n    readonly optimizeWasm?: boolean;\n    /**\n     * Custom `--db` store directory. Release builds default to an isolated directory\n     * (`<manifestDir>/.nifra-blood-release-db`); a relative path is read from the manifest directory, so untrusted repo `.blood/` caches are never reused.\n     */\n    readonly dbPath?: string;\n    /** Optional pinned Blood compiler version (e.g. `\"0.0.23\"`) validated before compiling. */\n    readonly compilerVersion?: string;\n}",
     "doc": "/**\n * `@nifrajs/web-blood/plugin` — Bun and Vite build/dev plugins for compiling Blood UI packages\n * to WebAssembly (`wasm32`) with isolated release `.blood/store` caches and optional `wasm-opt`.\n *\n * Kept in its own entry point so build-time code never links into runtime browser bundles.\n */"
   },
   {
@@ -26848,6 +26873,13 @@
     "kind": "function",
     "package": "@nifrajs/cli",
     "signature": "export declare function loadAssuranceConfig(cwd: string, configPath?: string): Promise<AssuranceConfig>;"
+  },
+  {
+    "name": "loadBloodHandlers",
+    "kind": "function",
+    "package": "@nifrajs/web-blood",
+    "signature": "export declare function loadBloodHandlers(source: WebAssembly.Module | BufferSource, options?: BloodHandlersOptions): Promise<BloodHandlers>;",
+    "doc": "/** Compiles a Blood module once and runs its exported handlers. */"
   },
   {
     "name": "loadGoogleFont",

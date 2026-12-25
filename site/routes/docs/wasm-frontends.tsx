@@ -200,7 +200,7 @@ export default function WasmFrontends() {
 
       <h2>Blood</h2>
       <p>
-        You need Blood 0.0.19, Clang 16 or newer and <code>wasm-ld</code>.
+        You need Blood 0.0.23, Clang 16 or newer and <code>wasm-ld</code>.
       </p>
       <h3>Server</h3>
       <CodeBlock code={BLOOD_SERVER} />

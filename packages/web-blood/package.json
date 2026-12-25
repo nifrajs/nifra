@@ -47,6 +47,11 @@
       "types": "./dist/plugin.d.ts",
       "default": "./dist/plugin.js"
     },
+    "./handlers": {
+      "bun": "./src/handlers.ts",
+      "types": "./dist/handlers.d.ts",
+      "default": "./dist/handlers.js"
+    },
     "./contracts": {
       "bun": "./src/contracts.ts",
       "types": "./dist/contracts.d.ts",

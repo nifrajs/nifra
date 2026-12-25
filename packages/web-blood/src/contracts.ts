@@ -1,7 +1,7 @@
 /**
  * `@nifrajs/web-blood/contracts` — `@nifrajs/schema` (JSON Schema) to Blood struct/enum codegen.
  *
- * Emits deterministic Anomaly Blood (`v0.0.19+`) definitions (`@derive(std.Json, Eq)`,
+ * Emits deterministic Anomaly Blood (`v0.0.23+`) definitions (`@derive(std.Json, Eq)`,
  * qualified `std.*` paths, zero `import` headers, and optional `where` refinements) so
  * `nifra check` + `blood --json check` catch backend-to-Blood-UI drift at compile time.
  */
@@ -36,7 +36,7 @@ export interface BloodRouteContractInput {
   readonly search?: BloodSchemaInput
 }
 
-// Spellings from Blood 0.0.19 `compiler/syntax/parse/token/kinds.blood`.
+// Spellings from Blood 0.0.23 `compiler/syntax/parse/token/kinds.blood`.
 const BLOOD_KEYWORDS = new Set([
   "_",
   "all",
