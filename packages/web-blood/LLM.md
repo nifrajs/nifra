@@ -10,7 +10,7 @@ Experimental native-DOM Blood/WASM frontend adapter, schema-to-Blood contract sy
 
 ## Public entrypoints
 
-`@nifrajs/web-blood` · `@nifrajs/web-blood/bridge` · `@nifrajs/web-blood/client` · `@nifrajs/web-blood/contracts` · `@nifrajs/web-blood/islands` · `@nifrajs/web-blood/opcodes` · `@nifrajs/web-blood/plugin` · `@nifrajs/web-blood/security`
+`@nifrajs/web-blood` · `@nifrajs/web-blood/bridge` · `@nifrajs/web-blood/client` · `@nifrajs/web-blood/contracts` · `@nifrajs/web-blood/handlers` · `@nifrajs/web-blood/islands` · `@nifrajs/web-blood/opcodes` · `@nifrajs/web-blood/plugin` · `@nifrajs/web-blood/security` · `@nifrajs/web-blood/nifra_ui.blood`
 
 ## Key exports
 
@@ -29,8 +29,8 @@ Experimental native-DOM Blood/WASM frontend adapter, schema-to-Blood contract sy
 - **html** _(function)_ - `html: (strings: TemplateStringsArray, ...values: readonly RustRenderResult[]) => SafeHtml` · from `@nifrajs/web-blood`
 - **hydrate** _(function)_ - `hydrate: (chain: readonly unknown[], props: RenderProps, container: Element) => MountedRustRoute` · from `@nifrajs/web-blood/client`
 
-_…and 86 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsweb-blood) for the complete list._
+_…and 91 more - see [`api-reference.md`](https://github.com/nifrajs/nifra/blob/main/api-reference.md#nifrajsweb-blood) for the complete list._
 
 ## Footguns
 
-- No package-specific footguns beyond the framework conventions. See [`AGENTS.md`](https://github.com/nifrajs/nifra/blob/main/AGENTS.md) and [`llms-full.txt`](https://github.com/nifrajs/nifra/blob/main/llms-full.txt) for the full contract.
+- Server handlers (`@nifrajs/web-blood/handlers`) must be pure: a reply over 4 KiB that does not fit the buffer runs the handler a second time. Do I/O in TypeScript and pass its results in as input.

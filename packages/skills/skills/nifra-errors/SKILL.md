@@ -469,6 +469,14 @@ Docs: https://nifra.dev/docs/errors#blood-option
 
 Docs: https://nifra.dev/docs/errors#blood-fetch
 
+### NIFRA_BLOOD_HANDLER
+
+**Cause:** A Blood server handler could not be loaded or run: the module imports from the host or lacks the allocator exports, the handler is missing or has the wrong signature, it trapped, or its reply was not usable.
+
+**Fix:** Build with `--emit cdylib`, export `(input: [u8], mut out: [u8]) -> i32`, declare no host service, and keep the reply under `maxOutputBytes`. For a trap, the error's `cause` holds the WebAssembly error.
+
+Docs: https://nifra.dev/docs/errors#blood-handler
+
 ### NIFRA_HEADER_VALUE_INVALID
 
 **Cause:** A response header or cookie value was refused: a control character, a newline, a leading or trailing space, an illegal character in a cookie Domain or Path, a `__Host-` cookie with a Domain, a cookie over its size limit, or a framing header set statically.

@@ -1,0 +1,7 @@
+Package {
+    name: "nifra-blood-pricing"
+    version: "0.1.0"
+    src: "src"
+    caps: []
+    ffi: Ffi { symbols: ["quote"] }
+}

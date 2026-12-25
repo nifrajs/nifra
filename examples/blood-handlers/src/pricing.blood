@@ -1,0 +1,42 @@
+/// Order pricing. The package declares no capability, so it can only turn input bytes into reply bytes.
+namespace pricing
+
+const DISCOUNT_FROM_CENTS: i64 = 100_000
+
+/// Writes `json` when it fits and returns its length either way, so the host can retry with room.
+fn reply(json: [u8], mut out: [u8]) -> i32 {
+    let len = json.len()
+    if len <= out.len() {
+        let i: u64 = 0
+        while i < len {
+            out[i] = json[i]
+            i += 1
+        }
+    }
+    len.to_i32()
+}
+
+pub fn price(order: contracts.QuoteInput) -> contracts.QuoteOutput {
+    let subtotal: i64 = 0
+    for line in order.lines {
+        subtotal += line.cents * line.qty
+    }
+    let discount = if subtotal >= DISCOUNT_FROM_CENTS { subtotal / 10 } else { 0 }
+    // A refined field is built through its constructor, which traps outside the schema's bounds.
+    contracts.QuoteOutput {
+        total_cents: contracts.QuoteOutputTotalCents(subtotal - discount),
+        discount_cents: contracts.QuoteOutputDiscountCents(discount)
+    }
+}
+
+@export("quote")
+pub fn quote(input: [u8], mut out: [u8]) -> i32 {
+    try {
+        let order = std.json.decode<contracts.QuoteInput>(std.text.from_utf8_slice(input)?)?
+        let json: str = std.json.encode(price(order))
+        reply(json, mut out)
+    } catch {
+        std.Malformed { .. } => -400,
+        std.json.Bad { .. } => -400
+    }
+}

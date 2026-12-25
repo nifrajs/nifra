@@ -285,8 +285,33 @@ export async function loadWasmBridge(
       : undefined
 
   let bridge: DomBridge | undefined
+  // A guest with no mutable globals, such as Blood, keeps its state here between events.
+  let state: Uint8Array = new Uint8Array(0)
+  let memory: WebAssembly.Memory | undefined
+
+  const guestBytes = (ptr: number, len: number): Uint8Array => {
+    const start = ptr >>> 0
+    const length = len >>> 0
+    if (memory === undefined || start + length > memory.buffer.byteLength) {
+      throw new RangeError(`@nifrajs/web-rust: guest buffer (${start}, ${length}) is out of bounds`)
+    }
+    return new Uint8Array(memory.buffer, start, length)
+  }
 
   const dom = {
+    save(ptr: number, len: number) {
+      if (len >>> 0 > maxPropsBytes) {
+        throw new RangeError(
+          `@nifrajs/web-rust: guest state (${len >>> 0} bytes) exceeds maxPropsBytes (${maxPropsBytes})`,
+        )
+      }
+      state = guestBytes(ptr, len).slice()
+    },
+    /** Returns the state's length, and writes it only when the guest left room for all of it. */
+    load(ptr: number, len: number): number {
+      if (state.length <= len >>> 0) guestBytes(ptr, state.length).set(state)
+      return state.length
+    },
     init_strings(ptr: number, len: number) {
       if (bridge === undefined) {
         throw new Error(
@@ -307,7 +332,12 @@ export async function loadWasmBridge(
   // A guest toolchain that cannot name an import module, such as Blood, imports from `env`.
   const imports: WebAssembly.Imports = {
     nifra_dom: dom,
-    env: { nifra_init_strings: dom.init_strings, nifra_flush: dom.flush },
+    env: {
+      nifra_init_strings: dom.init_strings,
+      nifra_flush: dom.flush,
+      nifra_save: dom.save,
+      nifra_load: dom.load,
+    },
   }
 
   const instantiate = async (): Promise<WebAssembly.Instance> => {
@@ -328,10 +358,11 @@ export async function loadWasmBridge(
   const instance = await abortable(instantiate(), signal)
 
   const rawExports = instance.exports
-  const memory = rawExports.memory
-  if (!(memory instanceof WebAssembly.Memory)) {
+  const exported = rawExports.memory
+  if (!(exported instanceof WebAssembly.Memory)) {
     throw new Error("@nifrajs/web-rust: WASM module must export `memory`")
   }
+  memory = exported
 
   const initPropsFn = rawExports.nifra_init_props
   let encodedProps: Uint8Array | undefined
@@ -385,32 +416,46 @@ export async function loadWasmBridge(
     },
     on_str_evt(evtType: number, handlerId: number, byteLen: number): number {
       const fn = rawExports.on_str_evt
-      // The guest is told only the length, so it has to own the buffer the value was written to.
-      if (typeof fn !== "function" || typeof rawExports.scratch_ptr !== "function") {
+      if (typeof fn !== "function") {
         throw new Error(
-          "@nifrajs/web-rust: WASM module must export `scratch_ptr(byteLen)` and `on_str_evt` to receive string events",
+          "@nifrajs/web-rust: WASM module must export `on_str_evt` to receive string events",
         )
       }
-      return Number(Reflect.apply(fn, undefined, [evtType, handlerId, byteLen]))
+      // A guest that owns its scratch buffer is told the length; any other is also told where it is.
+      const args =
+        typeof rawExports.scratch_ptr === "function"
+          ? [evtType, handlerId, byteLen]
+          : [evtType, handlerId, scratch, byteLen]
+      return Number(Reflect.apply(fn, undefined, args))
     },
   }
 
-  bridge = createBridge(root, memory, wasmExports, doc)
+  bridge = createBridge(root, exported, wasmExports, doc)
 
-  if (encodedProps !== undefined && typeof initPropsFn === "function") {
-    const ptr = wasmExports.scratch_ptr(encodedProps.length)
-    if (!Number.isInteger(ptr) || ptr < 0 || ptr + encodedProps.length > memory.buffer.byteLength) {
-      throw new RangeError(
-        `@nifrajs/web-rust: scratch_ptr(${encodedProps.length}) returned out-of-bounds offset ${ptr} (memory size ${memory.buffer.byteLength})`,
-      )
+  // The caller gets no disposer from a failed load, so listeners the guest bound are removed here.
+  try {
+    if (encodedProps !== undefined && typeof initPropsFn === "function") {
+      const ptr = wasmExports.scratch_ptr(encodedProps.length)
+      if (
+        !Number.isInteger(ptr) ||
+        ptr < 0 ||
+        ptr + encodedProps.length > exported.buffer.byteLength
+      ) {
+        throw new RangeError(
+          `@nifrajs/web-rust: scratch_ptr(${encodedProps.length}) returned out-of-bounds offset ${ptr} (memory size ${exported.buffer.byteLength})`,
+        )
+      }
+      new Uint8Array(exported.buffer, ptr, encodedProps.length).set(encodedProps)
+      Reflect.apply(initPropsFn, undefined, [ptr, encodedProps.length])
     }
-    new Uint8Array(memory.buffer, ptr, encodedProps.length).set(encodedProps)
-    Reflect.apply(initPropsFn, undefined, [ptr, encodedProps.length])
-  }
 
-  const start = rawExports.nifra_start
-  if (typeof start === "function") {
-    Reflect.apply(start, undefined, [])
+    const start = rawExports.nifra_start
+    if (typeof start === "function") {
+      Reflect.apply(start, undefined, [])
+    }
+  } catch (cause) {
+    bridge.dispose()
+    throw cause
   }
 
   return {

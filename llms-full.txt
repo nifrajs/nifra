@@ -13842,6 +13842,17 @@ A Blood `.wasm` module answered with a non-success status.
 
 **Fix:** build the module and serve it at the URL the island or plugin names.
 
+#### NIFRA_BLOOD_HANDLER
+
+A Blood server handler could not be loaded or run: the module imports from the host or lacks
+the allocator exports, the handler is missing or has the wrong signature, it trapped, or its
+reply was not usable.
+
+**Fix:** build with `--emit cdylib`, export
+`(input: [u8], mut out: [u8]) -> i32`, declare no host service, and keep the
+reply under `maxOutputBytes`. For a trap, the error's `cause` holds the
+WebAssembly error.
+
 ### CDN caching
 
 #### NIFRA_CDN_HOST_ROUTED
@@ -18833,7 +18844,7 @@ cargo build --release --target wasm32-unknown-unknown
 
 ### Blood
 
-You need Blood 0.0.19, Clang 16 or newer and `wasm-ld`.
+You need Blood 0.0.23, Clang 16 or newer and `wasm-ld`.
 
 #### Server
 
@@ -18896,6 +18907,12 @@ import
 Declared with `extern service`; needs
 `ld_flags: ["--allow-undefined"]`.
 
+import
+
+`env.nifra_save(ptr, len)`, `env.nifra_load(ptr, len)`
+
+Keep bytes between events. Load returns their length and writes only if they fit.
+
 export
 
 `nifra_init_props(json: [u8])`
@@ -18910,12 +18927,20 @@ A non-zero result prevents the default action.
 
 export
 
+`on_str_evt(event, handler, ptr, len) -> i32`
+
+Receives the value of an input or change event.
+
+export
+
 `blood_alloc`, `blood_free`
 
 Emitted by Blood; the loader places strings with them.
 
-Blood has no mutable globals, so an island keeps its state in what it binds, such as handler
-ids. A Blood island cannot handle input or change events: the loader throws on one.
+Input and change events arrive at `on_str_evt` with the field's value. Blood has
+no mutable globals, so an island saves what it needs between events with
+`env.nifra_save` and reads it back with `env.nifra_load`.
+`examples/web-blood-search` does both.
 
 #### Blood safety controls
 
@@ -24023,13 +24048,14 @@ bun add @nifrajs/web-blood@experimental
 | `@nifrajs/web-blood/opcodes` | Binary opcode & path-walk constants shared with Blood `nifra_ui` |
 | `@nifrajs/web-blood/islands` | `bloodIsland` SSR helper + `hydrateBloodIslands` lazy `@nifrajs/island-trigger` loader |
 | `@nifrajs/web-blood/contracts` | `generateBloodRouteContracts` + `schemaToBlood` (`@nifrajs/schema` → Blood `@derive(std.Json, Eq)`) |
+| `@nifrajs/web-blood/handlers` | `loadBloodHandlers`: run route logic written in Blood on the server |
 | `@nifrajs/web-blood/plugin` | `buildBloodWasmCommand`, `bloodBunPlugin`, `bloodVitePlugin` planning isolated release `--db` stores |
 | `@nifrajs/web-blood/client` | Browser entry helpers (`hydrate`, `mountRouter`, `loadWasmBridge`) |
 | `@nifrajs/web-blood/security` | `isAllowedWasmUrl`, `validatePropsPayload`, `auditBloodBrowserEffects` |
 
 ## Guest ABI (@nifrajs/web-blood)
 
-What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.19; [`examples/web-blood`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood) is a working island):
+What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.23; [`examples/web-blood`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood) is a working island):
 
 | Direction | Name | Notes |
 | --- | --- | --- |
@@ -24040,7 +24066,38 @@ What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` e
 
 Blood has no mutable globals, so an island keeps its state in what it binds, such as handler ids.
 
-Input and change events call `on_str_evt(event, handler, len) -> i32` after the value is copied to the address `scratch_ptr(len)` returned, so a guest needs both and a buffer it can find again. A Blood island cannot, and the loader throws on such an event.
+Input and change events call `on_str_evt`. A guest that exports `scratch_ptr(len)` gets the value in that buffer and is called with `(event, handler, len)`. Any other, such as Blood, is called with `(event, handler, ptr, len)`, which in Blood is `on_str_evt(event: u32, handler: u32, value: [u8]) -> i32`.
+
+Blood has no mutable globals, so the loader keeps state for it: `env.nifra_save(ptr, len)` stores up to `maxPropsBytes`, and `env.nifra_load(ptr, len)` returns the stored length, writing it only when it fits. Each island has its own.
+
+[`examples/web-blood-search`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood-search) filters a list and checks a form with both. The DOM encoder ships as `@nifrajs/web-blood/nifra_ui.blood`; a build script copies it into the island's `src/`.
+
+## Server handlers (@nifrajs/web-blood)
+
+Route logic can be written in Blood and run as WebAssembly. Nifra keeps routing, validation and auth;
+database access and jobs stay in TypeScript. [`examples/blood-handlers`](https://github.com/nifrajs/nifra/tree/main/examples/blood-handlers)
+is a working route, checked against Blood 0.0.23.
+
+```ts
+const pricing = await loadBloodHandlers(await Bun.file("pricing.wasm").bytes())
+const quote = pricing.json<QuoteInput, QuoteOutput>("quote")
+
+server().post("/quote", { body: QuoteSchema }, (c) => quote(c.body))
+```
+
+A handler is `@export("quote") pub fn quote(input: [u8], mut out: [u8]) -> i32`:
+
+| Return | Meaning |
+| --- | --- |
+| `n >= 0` | the reply is `n` bytes, written only when it fits `out`; a longer one is asked for again |
+| `-400` to `-599` | the request is rejected with that status |
+
+- The module may import nothing, so a handler has no network, disk, database, clock or randomness.
+- A handler must be pure: it can run twice for one call.
+- **A handler is not preempted.** It runs on the server's thread, so a loop that does not end stops the server. Load only modules you built or trust.
+- Calls share one instance, and freed memory is not cleared: a handler with a memory bug could put one request's bytes into another's reply. The instance is replaced after a trap.
+- On Cloudflare Workers, pass the imported `.wasm` module instead of bytes.
+- The `json` type arguments are not checked at run time. `schemaToBlood` generates the Blood structs from the schemas.
 
 ## Security Controls (@nifrajs/web-blood)
 

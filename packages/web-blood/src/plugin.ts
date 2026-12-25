@@ -21,7 +21,7 @@ export interface BloodPluginOptions {
    * (`<manifestDir>/.nifra-blood-release-db`); a relative path is read from the manifest directory, so untrusted repo `.blood/` caches are never reused.
    */
   readonly dbPath?: string
-  /** Optional pinned Blood compiler version (e.g. `"0.0.19"`) validated before compiling. */
+  /** Optional pinned Blood compiler version (e.g. `"0.0.23"`) validated before compiling. */
   readonly compilerVersion?: string
 }
 

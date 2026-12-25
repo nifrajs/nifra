@@ -36,6 +36,8 @@ interface Pkg {
   readonly name: string
   readonly dir: string
   readonly entries: readonly PkgEntry[]
+  /** Exported source files that are not TypeScript: listed as entrypoints, with no exports to read. */
+  readonly assets: readonly string[]
   readonly description: string
 }
 
@@ -68,10 +70,12 @@ function publicPackages(): Pkg[] {
     if (json === undefined) continue
     const dir = `${ROOT}/packages/${pkg.dir}`
     const entries: PkgEntry[] = []
+    const assets: string[] = []
     if (json.exports !== null && typeof json.exports === "object") {
       for (const [subpath, target] of Object.entries(json.exports as Record<string, unknown>)) {
         if (subpath !== "." && (!subpath.startsWith("./") || subpath.startsWith("./internal/")))
           continue
+        if (subpath.endsWith(".blood")) assets.push(`${pkg.name}/${subpath.slice(2)}`)
         const entry = sourceEntry(dir, target)
         if (entry === undefined) continue
         entries.push({
@@ -95,6 +99,7 @@ function publicPackages(): Pkg[] {
       name: pkg.name,
       dir,
       entries,
+      assets,
       description: typeof json.description === "string" ? json.description : "",
     })
   }
@@ -190,6 +195,9 @@ const KEY_EXPORT_RANK = new Map(
  * generic pointer (so a low-traffic package still gets an honest, non-empty stanza without invented detail).
  * Keep each bullet to the non-obvious rule + the fix, not a tutorial. */
 const FOOTGUNS: Record<string, readonly string[]> = {
+  "@nifrajs/web-blood": [
+    "Server handlers (`@nifrajs/web-blood/handlers`) must be pure: a reply over 4 KiB that does not fit the buffer runs the handler a second time. Do I/O in TypeScript and pass its results in as input.",
+  ],
   "@nifrajs/core": [
     "The package root is the lean HTTP server API. Enable optional systems with `.use()` plugins from their subpaths - `.use(mcp())` from `@nifrajs/core/mcp`, `.use(streaming())` from `@nifrajs/core/sse`, `.use(idempotency())`, `.use(effectLedger())`; the root activates none of them.",
     "`t.object({...})` (and any object schema) rejects **unknown fields** by default (`additionalProperties: false`) → a structured `422 { path: [...] }` **before** the handler runs. Use `t.looseObject` to allow extras.",
@@ -384,11 +392,12 @@ function cardFor(pkg: Pkg, exports: readonly ExportRow[]): string {
     "> [`llms-full.txt`](../../llms-full.txt) (the prose guides). One cheap read instead of the whole corpus.",
     "",
   ]
-  if (pkg.entries.length > 1) {
+  const entrypoints = [...pkg.entries.map((entry) => entry.importPath), ...pkg.assets]
+  if (entrypoints.length > 1) {
     lines.push(
       "## Public entrypoints",
       "",
-      pkg.entries.map((entry) => `\`${entry.importPath}\``).join(" · "),
+      entrypoints.map((path) => `\`${path}\``).join(" · "),
       "",
     )
   }

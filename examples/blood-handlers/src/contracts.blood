@@ -1,0 +1,29 @@
+// Generated from schemas.ts by build.ts.
+
+namespace contracts
+
+pub type QuoteInputLinesItemCents = i64 where self >= 0 && self <= 100000000
+
+pub type QuoteInputLinesItemQty = i64 where self >= 1 && self <= 10000
+
+@derive(std.Json, Eq)
+pub struct QuoteInputLinesItem {
+  pub cents: QuoteInputLinesItemCents,
+  pub qty: QuoteInputLinesItemQty,
+}
+
+@derive(std.Json, Eq)
+pub struct QuoteInput {
+  pub lines: Vec<QuoteInputLinesItem>,
+}
+
+pub type QuoteOutputDiscountCents = i64 where self >= -9007199254740991 && self <= 9007199254740991
+
+pub type QuoteOutputTotalCents = i64 where self >= -9007199254740991 && self <= 9007199254740991
+
+@derive(std.Json, Eq)
+pub struct QuoteOutput {
+  pub discount_cents: QuoteOutputDiscountCents,
+  pub total_cents: QuoteOutputTotalCents,
+}
+

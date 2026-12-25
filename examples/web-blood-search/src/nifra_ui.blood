@@ -1,0 +1,129 @@
+/// Blood encoder for Nifra's binary DOM bridge, shipped by `@nifrajs/web-blood`. Copy it into an\n/// island's `src/` from the build script. Opcodes mirror `@nifrajs/web-blood/opcodes`.
+namespace nifra_ui
+
+pub const OP_SHIFT: u32 = 5
+pub const OP_REG_TPL: u32 = 1
+pub const OP_HYDRATE: u32 = 4
+pub const OP_SET_TEXT_I32: u32 = 7
+pub const OP_BIND_EVENT: u32 = 22
+
+pub const PATH_FIRST_CHILD: u8 = 0
+pub const PATH_NEXT_SIBLING: u8 = 1
+pub const PATH_PARENT: u8 = 2
+pub const PATH_SAVE_SLOT: u8 = 3
+
+pub const EVT_CLICK: u32 = 0
+pub const NODE_ROOT: u32 = 1
+
+/// Blood names no wasm import module, so these arrive as `env.<symbol>`.
+pub extern service Dom {
+    fn flush(ops: [u32], @ptr strs: [u8], @ptr f64s: [f64]) = "nifra_flush";
+}
+
+pub struct DomBuf {
+    pub ops: Vec<u32>
+    pub strs: Vec<u8>
+    pub f64s: Vec<f64>
+}
+
+pub fn DomBuf.new() -> DomBuf {
+    DomBuf { ops: [], strs: [], f64s: [] }
+}
+
+fn DomBuf.op(mut b: DomBuf, node: u32, code: u32) {
+    b.ops.push((node << OP_SHIFT) | code)
+}
+
+/// Registers a template that only carries a walk path, for hydrating server-rendered markup.
+pub fn DomBuf.reg_path(mut b: DomBuf, tpl: u32, path: [u8]) {
+    b.op(tpl, OP_REG_TPL)
+    b.ops.push(0)
+    b.ops.push(path.len().to_u32())
+    for byte in path {
+        b.strs.push(byte)
+    }
+}
+
+pub fn DomBuf.hydrate(mut b: DomBuf, root: u32, tpl: u32, base_slot: u32) {
+    b.op(root, OP_HYDRATE)
+    b.ops.push(tpl)
+    b.ops.push(base_slot)
+}
+
+/// The host reads the word back as a signed 32-bit value.
+pub fn DomBuf.set_text_i32(mut b: DomBuf, node: u32, value: i32) {
+    b.op(node, OP_SET_TEXT_I32)
+    b.ops.push(value.to_u32())
+}
+
+pub fn DomBuf.bind(mut b: DomBuf, node: u32, event: u32, handler: u32) {
+    b.op(node, OP_BIND_EVENT)
+    b.ops.push((event << 24) | (handler & 0x00ff_ffff))
+}
+
+pub const OP_SET_TEXT_D: u32 = 5
+pub const OP_SET_BOOL_PROP: u32 = 13
+pub const OP_SET_VALUE_D: u32 = 14
+
+pub const EVT_INPUT: u32 = 1
+pub const EVT_CHANGE: u32 = 2
+pub const EVT_SUBMIT: u32 = 3
+
+/// Names the host keeps, addressed by index from 1: each is a little-endian u16 length and its bytes.
+pub extern service Strings {
+    fn init(bytes: [u8]) = "nifra_init_strings";
+}
+
+/// Bytes the host keeps for this island between events, since Blood has no mutable globals.
+pub extern service State {
+    fn save(bytes: [u8]) = "nifra_save";
+    fn load(mut out: [u8]) -> u32 = "nifra_load";
+}
+
+pub fn intern(names: [str]) needs { Strings } {
+    let blob = std.bytes.Bytes.new()
+    for name in names {
+        blob.push_u16_le(name.len().to_u16())
+        blob.push_str(name)
+    }
+    Strings.init(blob.view_of())
+}
+
+pub fn save_state(json: str) needs { State } {
+    let bytes = std.bytes.of_str(json)
+    State.save(bytes.view_of())
+}
+
+pub fn load_state() -> str needs { State } fails { std.Malformed } {
+    let none = std.bytes.Bytes.new()
+    // An empty buffer asks for the length alone.
+    let len = State.load(mut none.slice_mut(0, 0)).to_u64()
+    let saved = std.bytes.Bytes.zeroed(len)
+    let _ = State.load(mut saved.slice_mut(0, len))
+    saved.to_str()?
+}
+
+fn DomBuf.text_op(mut b: DomBuf, node: u32, code: u32, value: str) {
+    b.op(node, code)
+    b.ops.push(value.len().to_u32())
+    let i: u64 = 0
+    while i < value.len() {
+        b.strs.push(value.byte(i))
+        i += 1
+    }
+}
+
+pub fn DomBuf.set_text(mut b: DomBuf, node: u32, value: str) {
+    b.text_op(node, OP_SET_TEXT_D, value)
+}
+
+pub fn DomBuf.set_value(mut b: DomBuf, node: u32, value: str) {
+    b.text_op(node, OP_SET_VALUE_D, value)
+}
+
+/// Sets a boolean DOM property, such as `hidden`, named by its index from `intern`.
+pub fn DomBuf.set_bool(mut b: DomBuf, node: u32, name: u32, on: bool) {
+    b.op(node, OP_SET_BOOL_PROP)
+    let high: u32 = if on { 1 } else { 0 }
+    b.ops.push((high << 16) | name)
+}

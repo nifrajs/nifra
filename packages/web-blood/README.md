@@ -25,13 +25,14 @@ bun add @nifrajs/web-blood@experimental
 | `@nifrajs/web-blood/opcodes` | Binary opcode & path-walk constants shared with Blood `nifra_ui` |
 | `@nifrajs/web-blood/islands` | `bloodIsland` SSR helper + `hydrateBloodIslands` lazy `@nifrajs/island-trigger` loader |
 | `@nifrajs/web-blood/contracts` | `generateBloodRouteContracts` + `schemaToBlood` (`@nifrajs/schema` → Blood `@derive(std.Json, Eq)`) |
+| `@nifrajs/web-blood/handlers` | `loadBloodHandlers`: run route logic written in Blood on the server |
 | `@nifrajs/web-blood/plugin` | `buildBloodWasmCommand`, `bloodBunPlugin`, `bloodVitePlugin` planning isolated release `--db` stores |
 | `@nifrajs/web-blood/client` | Browser entry helpers (`hydrate`, `mountRouter`, `loadWasmBridge`) |
 | `@nifrajs/web-blood/security` | `isAllowedWasmUrl`, `validatePropsPayload`, `auditBloodBrowserEffects` |
 
 ## Guest ABI
 
-What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.19; [`examples/web-blood`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood) is a working island):
+What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` exchanges with the loader (checked against Blood 0.0.23; [`examples/web-blood`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood) is a working island):
 
 | Direction | Name | Notes |
 | --- | --- | --- |
@@ -42,7 +43,38 @@ What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` e
 
 Blood has no mutable globals, so an island keeps its state in what it binds, such as handler ids.
 
-Input and change events call `on_str_evt(event, handler, len) -> i32` after the value is copied to the address `scratch_ptr(len)` returned, so a guest needs both and a buffer it can find again. A Blood island cannot, and the loader throws on such an event.
+Input and change events call `on_str_evt`. A guest that exports `scratch_ptr(len)` gets the value in that buffer and is called with `(event, handler, len)`. Any other, such as Blood, is called with `(event, handler, ptr, len)`, which in Blood is `on_str_evt(event: u32, handler: u32, value: [u8]) -> i32`.
+
+Blood has no mutable globals, so the loader keeps state for it: `env.nifra_save(ptr, len)` stores up to `maxPropsBytes`, and `env.nifra_load(ptr, len)` returns the stored length, writing it only when it fits. Each island has its own.
+
+[`examples/web-blood-search`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood-search) filters a list and checks a form with both. The DOM encoder ships as `@nifrajs/web-blood/nifra_ui.blood`; a build script copies it into the island's `src/`.
+
+## Server handlers
+
+Route logic can be written in Blood and run as WebAssembly. Nifra keeps routing, validation and auth;
+database access and jobs stay in TypeScript. [`examples/blood-handlers`](https://github.com/nifrajs/nifra/tree/main/examples/blood-handlers)
+is a working route, checked against Blood 0.0.23.
+
+```ts
+const pricing = await loadBloodHandlers(await Bun.file("pricing.wasm").bytes())
+const quote = pricing.json<QuoteInput, QuoteOutput>("quote")
+
+server().post("/quote", { body: QuoteSchema }, (c) => quote(c.body))
+```
+
+A handler is `@export("quote") pub fn quote(input: [u8], mut out: [u8]) -> i32`:
+
+| Return | Meaning |
+| --- | --- |
+| `n >= 0` | the reply is `n` bytes, written only when it fits `out`; a longer one is asked for again |
+| `-400` to `-599` | the request is rejected with that status |
+
+- The module may import nothing, so a handler has no network, disk, database, clock or randomness.
+- A handler must be pure: it can run twice for one call.
+- **A handler is not preempted.** It runs on the server's thread, so a loop that does not end stops the server. Load only modules you built or trust.
+- Calls share one instance, and freed memory is not cleared: a handler with a memory bug could put one request's bytes into another's reply. The instance is replaced after a trap.
+- On Cloudflare Workers, pass the imported `.wasm` module instead of bytes.
+- The `json` type arguments are not checked at run time. `schemaToBlood` generates the Blood structs from the schemas.
 
 ## Security Controls
 
