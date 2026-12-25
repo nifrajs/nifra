@@ -1,0 +1,137 @@
+/// A product filter and a signup form, hydrating server-rendered markup.
+namespace search
+
+const HIDDEN: u32 = 1
+
+const SLOT_SEARCH: u32 = 2
+const SLOT_COUNT: u32 = 3
+const SLOT_FORM: u32 = 4
+const SLOT_EMAIL: u32 = 5
+const SLOT_MESSAGE: u32 = 6
+const SLOT_FIRST_ROW: u32 = 7
+
+const ON_SEARCH: u32 = 1
+const ON_EMAIL: u32 = 2
+const ON_JOIN: u32 = 3
+
+@derive(std.Json)
+pub struct State {
+    pub names: Vec<str>
+    pub email: str
+}
+
+fn flush(buf: nifra_ui.DomBuf) needs { nifra_ui.Dom } {
+    nifra_ui.Dom.flush(buf.ops.view_of(), buf.strs.view_of(), buf.f64s.view_of())
+}
+
+fn walk_path(rows: u64) -> Vec<u8> {
+    let path: Vec<u8> = []
+    let head: [u8; 16] = [
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_SAVE_SLOT,
+        nifra_ui.PATH_NEXT_SIBLING,
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_SAVE_SLOT,
+        nifra_ui.PATH_PARENT,
+        nifra_ui.PATH_NEXT_SIBLING,
+        nifra_ui.PATH_SAVE_SLOT,
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_SAVE_SLOT,
+        nifra_ui.PATH_NEXT_SIBLING,
+        nifra_ui.PATH_NEXT_SIBLING,
+        nifra_ui.PATH_FIRST_CHILD,
+        nifra_ui.PATH_SAVE_SLOT,
+        nifra_ui.PATH_PARENT
+    ]
+    for step in head {
+        path.push(step)
+    }
+    // From the output, up to the form and across to the list.
+    path.push(nifra_ui.PATH_PARENT)
+    path.push(nifra_ui.PATH_NEXT_SIBLING)
+    if rows > 0 {
+        path.push(nifra_ui.PATH_FIRST_CHILD)
+        path.push(nifra_ui.PATH_SAVE_SLOT)
+        let i: u64 = 1
+        while i < rows {
+            path.push(nifra_ui.PATH_NEXT_SIBLING)
+            path.push(nifra_ui.PATH_SAVE_SLOT)
+            i += 1
+        }
+    }
+    path
+}
+
+@export("nifra_init_props")
+pub fn nifra_init_props(json: [u8]) needs { nifra_ui.Dom, nifra_ui.Strings, nifra_ui.State } {
+    try {
+        let state = std.json.decode<State>(std.text.from_utf8_slice(json)?)?
+        let names: [str; 1] = ["hidden"]
+        nifra_ui.intern(names)
+        let buf = nifra_ui.DomBuf.new()
+        let path = walk_path(state.names.len())
+        buf.reg_path(0, path.view_of())
+        buf.hydrate(nifra_ui.NODE_ROOT, 0, SLOT_SEARCH)
+        buf.bind(SLOT_SEARCH, nifra_ui.EVT_INPUT, ON_SEARCH)
+        buf.bind(SLOT_EMAIL, nifra_ui.EVT_INPUT, ON_EMAIL)
+        buf.bind(SLOT_FORM, nifra_ui.EVT_SUBMIT, ON_JOIN)
+        flush(buf)
+        nifra_ui.save_state(std.json.encode(state))
+    } catch {
+        std.Malformed { .. } => (),
+        std.json.Bad { .. } => ()
+    }
+}
+
+@export("on_str_evt")
+pub fn on_str_evt(_event: u32, handler: u32, value: [u8]) -> i32 needs { nifra_ui.Dom, nifra_ui.State } {
+    try {
+        let state = std.json.decode<State>(nifra_ui.load_state()?)?
+        let text: str = std.text.from_utf8_slice(value)?
+        if handler == ON_SEARCH {
+            let buf = nifra_ui.DomBuf.new()
+            let shown: u64 = 0
+            let slot: u32 = SLOT_FIRST_ROW
+            for name in state.names {
+                let hit = name.contains(text)
+                buf.set_bool(slot, HIDDEN, !hit)
+                if hit {
+                    shown += 1
+                }
+                slot += 1
+            }
+            let label: str = "Showing $shown"
+            buf.set_text(SLOT_COUNT, label)
+            flush(buf)
+        } else {
+            state.email = text
+            nifra_ui.save_state(std.json.encode(state))
+        }
+        0
+    } catch {
+        std.Malformed { .. } => 0,
+        std.json.Bad { .. } => 0
+    }
+}
+
+/// Submitting stays on the page: a non-zero result cancels the browser's own submit.
+@export("on_evt")
+pub fn on_evt(_event: u32, _handler: u32, _key: u32, _mods: u32) -> i32 needs { nifra_ui.Dom, nifra_ui.State } {
+    try {
+        let state = std.json.decode<State>(nifra_ui.load_state()?)?
+        let buf = nifra_ui.DomBuf.new()
+        if state.email.contains("@") {
+            let thanks: str = "Thanks, ${state.email}"
+            buf.set_text(SLOT_MESSAGE, thanks)
+            buf.set_value(SLOT_EMAIL, "")
+        } else {
+            buf.set_text(SLOT_MESSAGE, "Enter a valid email")
+        }
+        flush(buf)
+        1
+    } catch {
+        std.Malformed { .. } => 1,
+        std.json.Bad { .. } => 1
+    }
+}

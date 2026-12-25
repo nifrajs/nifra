@@ -1,6 +1,12 @@
 // Compiles the island with Blood and bundles the browser entry: `bun run build.ts`.
 import { buildBloodWasmCommand } from "@nifrajs/web-blood/plugin"
 
+// The DOM encoder ships with the package; Blood compiles it from this package's own `src/`.
+await Bun.write(
+  `${import.meta.dir}/src/nifra_ui.blood`,
+  Bun.file(Bun.resolveSync("@nifrajs/web-blood/nifra_ui.blood", import.meta.dir)),
+)
+
 const plan = buildBloodWasmCommand({
   manifestPath: `${import.meta.dir}/package.blood`,
   packageName: "nifra-blood-counter",
