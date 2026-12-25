@@ -657,6 +657,26 @@ function renderValue(
   // The static tier only changes WHICH prebuilt header shape the branches below reach for: the
   // request's own headers are folded on top of the declared defaults once, here.
   const own = headersInit(set)
+  const status = set.status ?? (result === undefined ? 204 : 200)
+  // Bun copies a prebuilt Headers in one native step: writing each default costs several times more.
+  if (
+    IS_BUN &&
+    statics !== undefined &&
+    own !== undefined &&
+    !(own instanceof Headers) &&
+    !tagResponseBody &&
+    typeof result === "object" &&
+    result !== null &&
+    !isBodylessStatus(status)
+  ) {
+    const defaults = statics.responseJsonInit200().headers!
+    const response = jsonResponse(result, { status, headers: defaults })
+    for (const name of Object.keys(own)) {
+      // `undefined` leaves the default in place, as merging the two records does.
+      if (own[name] !== undefined) response.headers.set(name, own[name])
+    }
+    return withBody(response, unstamped)
+  }
   let headers: Record<string, string> | Headers | undefined
   if (statics === undefined) {
     headers = own
@@ -669,7 +689,6 @@ function renderValue(
     headers = withStaticHeaderInit(own, statics)
   }
   const jsonCtHeaders = statics === undefined ? JSON_CT_HEADERS : statics.jsonHeaders
-  const status = set.status ?? (result === undefined ? 204 : 200)
   if (status === 204 || status === 205 || status === 304) {
     return ownedBy(
       new Response(null, headers === undefined ? { status } : { status, headers }),
