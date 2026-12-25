@@ -20,6 +20,7 @@ export const REWRITES: ReadonlyArray<readonly [string, string]> = [
 
 /** Server files plus the shared apps. `serve-node.ts` carries the Fastify arm and imports no nifra. */
 export const FILES = [
+  "body-hash.ts",
   "_nifra-app.ts",
   "_nifra-node-app.ts",
   "serve.ts",

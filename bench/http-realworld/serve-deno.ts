@@ -27,6 +27,7 @@ import type {
   StandardTypes,
 } from "../../packages/core/src/index.ts"
 import { serveFetch } from "../http/deno-ingress.ts"
+import { hash } from "./body-hash.ts"
 
 const framework = Deno.args[0]
 const port = Number(Deno.args[1])
@@ -35,19 +36,6 @@ if (!Number.isInteger(port)) {
   throw new Error(
     "usage: deno run --allow-net --allow-env --no-check bench/http-realworld/serve-deno.ts <nifra|hono|deno-raw|*-body> <port>",
   )
-}
-
-// djb2 over the serialized body - the body-observing middleware's "work" in the body-hash workload.
-// Deliberately cheap: the workload prices each framework's body-middleware TIER (how the bytes reach
-// the hook), not the hash itself.
-function hash(body: string | Uint8Array): string {
-  let h = 5381
-  if (typeof body === "string") {
-    for (let i = 0; i < body.length; i++) h = ((h << 5) + h + body.charCodeAt(i)) | 0
-  } else {
-    for (let i = 0; i < body.length; i++) h = ((h << 5) + h + body[i]!) | 0
-  }
-  return (h >>> 0).toString(16)
 }
 
 const ORDERS = Array.from({ length: 25 }, (_, i) => ({
