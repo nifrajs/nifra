@@ -308,7 +308,6 @@ pub struct RequestHead<'a> {
     pub query: &'a str,
     pub has_query: bool,
     pub host: Option<&'a str>,
-    pub host_valid: bool,
     pub is_json_ct: bool,
     /// First `Content-Type` value, trimmed, as sent.
     pub content_type: Option<&'a [u8]>,
@@ -317,6 +316,14 @@ pub struct RequestHead<'a> {
     pub is_ws_upgrade: bool,
     pub keep_alive: bool,
     pub head_len: usize,
+}
+
+impl RequestHead<'_> {
+    /// Computed on demand: a native route answers without asking.
+    #[must_use]
+    pub fn host_valid(&self) -> bool {
+        self.host.is_some_and(is_valid_host)
+    }
 }
 
 #[derive(Debug)]
@@ -395,20 +402,23 @@ pub fn is_valid_host(host: &str) -> bool {
         return suffix[0] == b':' && is_valid_port_bytes(&suffix[1..]);
     }
 
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        let b = bytes[idx];
-        if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') {
-            idx += 1;
-            continue;
-        }
-        if b == b':' {
-            return idx > 0 && is_valid_port_bytes(&bytes[idx + 1..]);
-        }
-        return false;
+    match bytes.iter().position(|&b| !REG_NAME_BYTE[usize::from(b)]) {
+        None => true,
+        Some(at) => at > 0 && bytes[at] == b':' && is_valid_port_bytes(&bytes[at + 1..]),
     }
-    true
 }
+
+/// A table lookup: this runs on every request, and the range tests cost several times more.
+const REG_NAME_BYTE: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut i = 0;
+    while i < 256 {
+        let b = i as u8;
+        table[i] = b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_');
+        i += 1;
+    }
+    table
+};
 
 #[inline]
 fn is_valid_port_bytes(port: &[u8]) -> bool {
@@ -464,8 +474,7 @@ pub fn parse_http1<'a>(buf: &'a [u8], limits: ParseLimits) -> Result<ParseStatus
 }
 
 #[inline]
-fn parse_trimmed_u64(raw: &str) -> Result<u64, ParseError> {
-    let mut bytes = raw.as_bytes();
+fn parse_trimmed_u64(mut bytes: &[u8]) -> Result<u64, ParseError> {
     while let Some((&b, rest)) = bytes.split_first() {
         if b.is_ascii_whitespace() {
             bytes = rest;
@@ -609,8 +618,8 @@ pub fn parse_http1_resume<'a>(
                 if host.is_some() {
                     return Err(ParseError::DuplicateHost);
                 }
-                let text = std::str::from_utf8(h.value).map_err(|_| ParseError::Malformed)?;
-                host = Some(text.trim_matches([' ', '\t']));
+                let text = std::str::from_utf8(trim_ows(h.value));
+                host = Some(text.map_err(|_| ParseError::Malformed)?);
             }
             7 if name.eq_ignore_ascii_case("upgrade") => {
                 if trim_ows(h.value).eq_ignore_ascii_case(b"websocket") {
@@ -634,8 +643,7 @@ pub fn parse_http1_resume<'a>(
             6 if name.eq_ignore_ascii_case("origin") => browser_origin = true,
             14 if name.eq_ignore_ascii_case("sec-fetch-site") => browser_origin = true,
             14 if name.eq_ignore_ascii_case("content-length") => {
-                let text = std::str::from_utf8(h.value).map_err(|_| ParseError::Malformed)?;
-                let parsed = parse_trimmed_u64(text)?;
+                let parsed = parse_trimmed_u64(h.value)?;
                 if let Some(prev) = content_length {
                     if prev != parsed {
                         return Err(ParseError::ConflictingContentLength);
@@ -676,7 +684,6 @@ pub fn parse_http1_resume<'a>(
     // HTTP/1.0 has no transfer codings, so its framing is suspect and the connection ends with this
     // request (RFC 9112 section 6.1).
     let keep_alive = !close_seen && !(http10 && has_te) && (keep_alive_seen || default_keep_alive);
-    let host_valid = host.is_some_and(is_valid_host);
 
     let parsed_head = RequestHead {
         method_idx: method_to_idx(method),
@@ -685,7 +692,6 @@ pub fn parse_http1_resume<'a>(
         query,
         has_query,
         host,
-        host_valid,
         is_json_ct: method != "CONNECT" && is_json_ct.unwrap_or(false),
         content_type,
         http10,

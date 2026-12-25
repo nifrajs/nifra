@@ -549,6 +549,17 @@ fn classifies_json_media_types_without_slicing_utf8() {
 }
 
 #[test]
+fn a_host_name_takes_only_letters_digits_dot_hyphen_and_underscore() {
+    for c in (0..=u8::MAX)
+        .map(char::from)
+        .filter(|&c| c != ':' && c != '[')
+    {
+        let allowed = c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+        assert_eq!(is_valid_host(&format!("a{c}")), allowed, "{c:?}");
+    }
+}
+
+#[test]
 fn validates_bracketed_addresses_and_decimal_ports() {
     for host in [
         "localhost",
@@ -772,7 +783,7 @@ fn absolute_form_authority_overrides_host_and_rejects_userinfo_or_empty() {
         panic!("expected Complete");
     };
     assert_eq!(req.host, Some("target.example:8080"));
-    assert!(req.host_valid);
+    assert!(req.host_valid());
 
     let bad_host = parse_http1(
         b"GET http://bad host/x HTTP/1.1\r\nHost: ok.example\r\n\r\n",

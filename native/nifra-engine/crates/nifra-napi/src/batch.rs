@@ -215,7 +215,7 @@ pub(crate) fn pack_into_shared(
         | batch_common_flags(
             body_slice,
             staged.inline_body,
-            req.host_valid,
+            req.host_valid(),
             req.over_max_body,
             req.is_json_ct,
             req.content_type.is_some(),
@@ -358,7 +358,7 @@ pub(crate) fn pack_stream_head_into_shared(
     if head.is_ws_upgrade {
         flags |= nifra_http::abi::FLAG_IS_WS_UPGRADE;
     }
-    if head.host_valid {
+    if head.host_valid() {
         flags |= nifra_http::abi::FLAG_HOST_VALID;
     }
     if head.is_json_ct {
