@@ -878,17 +878,27 @@ function rawHost(req: Pick<IncomingMessage, "rawHeaders">): string | null | unde
   return host
 }
 
+interface IncomingSlots {
+  readonly count: symbol
+  readonly built: symbol
+  readonly probe: IncomingMessage
+}
+
 // The `headers` getter merges the first `kHeadersCount` entries of `rawHeaders` (a lowered
 // `maxHeadersCount` stops it short of the list) into the object it keeps under `kHeaders`. Both are
 // private symbols, found once here. Bun's `node:http` names them too but leaves the count at 0 and
 // Deno's builds the object up front, so a scan runs only where the count covers every raw entry.
-const INCOMING_SLOTS = ((): { readonly count: symbol; readonly built: symbol } | undefined => {
+//
+// `probe` is kept for the life of the process. Left to be collected, an idle-time GC on Node 26.15.1
+// slowed every later request by 11-17%.
+const INCOMING_SLOTS = ((): IncomingSlots | undefined => {
   try {
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the constructor only stores the socket, so a socketless message is safe to probe for its slot symbols.
-    const symbols = Object.getOwnPropertySymbols(new IncomingMessage(null as never))
+    const probe = new IncomingMessage(null as never)
+    const symbols = Object.getOwnPropertySymbols(probe)
     const count = symbols.find((symbol) => symbol.description === "kHeadersCount")
     const built = symbols.find((symbol) => symbol.description === "kHeaders")
-    return count === undefined || built === undefined ? undefined : { count, built }
+    return count === undefined || built === undefined ? undefined : { count, built, probe }
   } catch {
     return undefined
   }
