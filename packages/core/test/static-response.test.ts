@@ -30,7 +30,11 @@ function nativeRoutes(app: object): NativeRoutes | undefined {
 
 describe("staticResponse", () => {
   test("installs one bodyless Response in Bun's route table and aliases GET to HEAD", () => {
-    const app = server().get("/health", staticResponse({ headers: { "x-health": "ok" } }))
+    const app = server({
+      securityHeaders: false,
+      rejectMethodOverride: false,
+      requestTimeoutMs: 0,
+    }).get("/health", staticResponse({ headers: { "x-health": "ok" } }))
     const route = nativeRoutes(app)?.["/health"]
     const direct = route?.GET
 
@@ -42,7 +46,11 @@ describe("staticResponse", () => {
   })
 
   test("installs a bodyless POST Response in Bun's route table", async () => {
-    const app = server().post("/empty", staticResponse())
+    const app = server({
+      securityHeaders: false,
+      rejectMethodOverride: false,
+      requestTimeoutMs: 0,
+    }).post("/empty", staticResponse())
     const direct = nativeRoutes(app)?.["/empty"]?.POST
 
     expect(direct).toBeInstanceOf(Response)

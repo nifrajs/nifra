@@ -42,40 +42,49 @@ function uwsServesFixed(app: object): boolean {
 
 const fixed = staticResponse({ headers: { "x-fixed": "1" } })
 
+const plainOptions: ServerOptions = {
+  securityHeaders: false,
+  rejectMethodOverride: false,
+  requestTimeoutMs: 0,
+}
+const plainServer = (extra?: ServerOptions) => server({ ...plainOptions, ...extra })
+
 /** Everything a route can sit behind, as the app that holds it before the route is added. */
 const setups: Array<[string, () => object, boolean]> = [
-  ["a plain app", () => server(), true],
-  ["onRequest", () => server().onRequest(() => {}), false],
-  ["onResponse", () => server().onResponse((response) => response), false],
-  ["onResponseFinalized", () => server().onResponseFinalized(() => {}), false],
-  ["responseHeaders", () => server().responseHeaders({ "x-policy": "1" }), false],
-  ["beforeHandle", () => server().beforeHandle(() => {}), false],
-  ["afterHandle", () => server().afterHandle(() => {}), false],
-  ["onError", () => server().onError(() => {}), false],
-  ["derive", () => server().derive(() => ({ a: 1 })), false],
-  ["decorate", () => server().decorate("a", 1), false],
+  ["a plain app", () => plainServer(), true],
+  ["default securityHeaders", () => plainServer({ securityHeaders: true }), false],
+  ["default rejectMethodOverride", () => plainServer({ rejectMethodOverride: true }), false],
+  ["onRequest", () => plainServer().onRequest(() => {}), false],
+  ["onResponse", () => plainServer().onResponse((response) => response), false],
+  ["onResponseFinalized", () => plainServer().onResponseFinalized(() => {}), false],
+  ["responseHeaders", () => plainServer().responseHeaders({ "x-policy": "1" }), false],
+  ["beforeHandle", () => plainServer().beforeHandle(() => {}), false],
+  ["afterHandle", () => plainServer().afterHandle(() => {}), false],
+  ["onError", () => plainServer().onError(() => {}), false],
+  ["derive", () => plainServer().derive(() => ({ a: 1 })), false],
+  ["decorate", () => plainServer().decorate("a", 1), false],
   [
     "authenticate",
     () =>
-      server().authenticate({
+      plainServer().authenticate({
         id: "token",
         mode: "sync",
         run: () => (Math.random() > 2 ? authenticated({ id: "u" }) : rejected("unauthenticated")),
       }),
     false,
   ],
-  ["validateHost", () => server({ validateHost: true }), false],
-  ["normalizeTarget", () => server({ normalizeTarget: true }), false],
-  ["requestTimeoutMs", () => server({ requestTimeoutMs: 100 }), false],
-  ["acceptInboundDeadlines", () => server({ acceptInboundDeadlines: true }), false],
+  ["validateHost", () => plainServer({ validateHost: true }), false],
+  ["normalizeTarget", () => plainServer({ normalizeTarget: true }), false],
+  ["requestTimeoutMs", () => plainServer({ requestTimeoutMs: 100 }), false],
+  ["acceptInboundDeadlines", () => plainServer({ acceptInboundDeadlines: true }), false],
   [
     "admission",
     () =>
-      server({
+      plainServer({
         admission: {
           admit: () => ({ admitted: false, response: new Response(null, { status: 429 }) }),
         },
-      } satisfies ServerOptions),
+      }),
     false,
   ],
 ]
@@ -136,7 +145,7 @@ describe("echoParam routes follow the same app-level disqualifiers", () => {
   }
 
   test("lists the parameter with the text headers", () => {
-    const app = server().get("/user/:id", echoParam("/user/:id"))
+    const app = plainServer().get("/user/:id", echoParam("/user/:id"))
     expect(declarativeRoutes(viewOf(app))).toEqual([
       {
         method: "GET",
@@ -152,7 +161,7 @@ describe("echoParam routes follow the same app-level disqualifiers", () => {
   })
 
   test("only a GET route registered under the path it was given is listed", () => {
-    const typed = server()
+    const typed = plainServer()
       .get("/d/:id", () => "not an echo")
       .get("/:id", echoParam("/:id"))
       .post("/e/:id", echoParam("/e/:id"))
@@ -183,7 +192,7 @@ describe("echoParam routes follow the same app-level disqualifiers", () => {
     const anything = {
       "~standard": { version: 1, vendor: "test", validate: (value: unknown) => ({ value }) },
     } as const
-    const app = server()
+    const app = plainServer()
       .get("/schema/:id", { query: anything }, echoParam("/schema/:id"))
       .get("/plain/:id", echoParam("/plain/:id"))
     expect(declarativeRoutes(viewOf(app)).map((route) => route.path)).toEqual(["/plain/:id"])
@@ -232,7 +241,7 @@ describe("echoParam routes follow the same app-level disqualifiers", () => {
   })
 
   test("an echo route is listed beside routes that cannot take its requests", () => {
-    const app = server()
+    const app = plainServer()
       .get("/user/:id", echoParam("/user/:id"))
       .post("/user/:id", () => "same pattern, another method")
       .get("/user", () => "shorter")
@@ -296,7 +305,7 @@ describe("echoParam routes follow the same app-level disqualifiers", () => {
 
 describe("declarativeRoutes", () => {
   test("lists GET and POST fixed routes with their status and headers", () => {
-    const app = server()
+    const app = plainServer()
       .get("/", staticResponse())
       .get("/created", staticResponse({ status: 201, headers: { "x-a": "1" } }))
       .post("/user", staticResponse())
@@ -309,33 +318,33 @@ describe("declarativeRoutes", () => {
   })
 
   test("a fixed route stays listed beside a less specific one", () => {
-    const app = server()
+    const app = plainServer()
       .get("/ping", fixed)
       .get("/:anything", () => "x")
     expect(declarativeRoutes(viewOf(app)).map((route) => route.path)).toEqual(["/ping"])
   })
 
   test("seals the server, as listen() does", () => {
-    const app = server().get("/", staticResponse())
+    const app = plainServer().get("/", staticResponse())
     declarativeRoutes(viewOf(app))
     expect(() => app.get("/late", () => "late")).toThrow(/sealed/)
   })
 
   test("leaves a path a transport would read as a pattern or the router would decode", () => {
-    const app = server().get("/a%20b", fixed).get("/ok", fixed)
+    const app = plainServer().get("/a%20b", fixed).get("/ok", fixed)
     expect(declarativeRoutes(viewOf(app)).map((route) => route.path)).toEqual(["/ok"])
   })
 
   test("leaves a path under a mount that runs before the routes", () => {
-    const app = server()
-      .mount({ path: "/api", app: server().get("/x", () => "mounted") })
+    const app = plainServer()
+      .mount({ path: "/api", app: plainServer().get("/x", () => "mounted") })
       .get("/api/health", fixed)
       .get("/other", fixed)
     expect(declarativeRoutes(viewOf(app)).map((route) => route.path)).toEqual(["/other"])
   })
 
   test("leaves a GET path a WebSocket route may take", () => {
-    const app = server()
+    const app = plainServer()
       .use(websocket())
       .ws("/live/:room", { message: () => {} })
       .get("/live/lobby", fixed)
@@ -357,6 +366,7 @@ describe("declarativeRoutes", () => {
       "sealed",
       "validateHost",
       "normalizeTarget",
+      "rejectMethodOverride",
       "requestTimeoutMs",
       "acceptInboundDeadlines",
       "capacityGate",

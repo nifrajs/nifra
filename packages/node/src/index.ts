@@ -2309,6 +2309,16 @@ const parsedWithLength = (
   byteLength: body.byteLength,
 })
 
+const checkedWithLength = (
+  body: Buffer,
+  check: (text: string, maxDepth: number) => void,
+  maxDepth: number,
+): { readonly value: unknown; readonly byteLength: number } => {
+  const text = utf8Text(body)
+  check(text, maxDepth)
+  return { value: JSON.parse(text), byteLength: body.byteLength }
+}
+
 /** A one-chunk stream replaying already-buffered bytes. `highWaterMark: 0` keeps construction free
  * of a pull, and the copy keeps the shared buffer out of a consumer's reach. */
 function streamOfBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
@@ -2406,12 +2416,16 @@ class LazyNodeRequestSource extends NodeSourceBase implements NodeRequestSource 
     return this.readNodeBody().then((buffer) => JSON.parse(utf8Text(buffer)))
   }
 
-  jsonWithByteLength(): Promise<{ readonly value: unknown; readonly byteLength: number }> {
+  jsonWithByteLength(
+    check?: (text: string, maxDepth: number) => void,
+    maxDepth = 0,
+  ): Promise<{ readonly value: unknown; readonly byteLength: number }> {
+    const parse =
+      check === undefined
+        ? parsedWithLength
+        : (body: Buffer) => checkedWithLength(body, check, maxDepth)
     if (this.requestValue !== undefined) {
-      return this.requestValue.arrayBuffer().then((buffer) => ({
-        value: JSON.parse(utf8Text(Buffer.from(buffer))),
-        byteLength: buffer.byteLength,
-      }))
+      return this.requestValue.arrayBuffer().then((buffer) => parse(Buffer.from(buffer)))
     }
     // The first read parses as the body settles: one promise from socket to value, not two.
     if (
@@ -2419,9 +2433,9 @@ class LazyNodeRequestSource extends NodeSourceBase implements NodeRequestSource 
       this.readBodyPromise === undefined &&
       this.mappedRead === undefined
     ) {
-      return this.collectBody(parsedWithLength)
+      return this.collectBody(parse)
     }
-    return this.readNodeBody().then(parsedWithLength)
+    return this.readNodeBody().then(parse)
   }
 
   /**

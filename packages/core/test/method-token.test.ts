@@ -165,7 +165,7 @@ describe("a request whose method token no route can be registered under", () => 
 
   test("takes the same path through the plain-data lane", async () => {
     const hookSaw: string[] = []
-    const app = server()
+    const app = server({ securityHeaders: false })
       .use(nodeDirect())
       .onRequest((request) => {
         hookSaw.push(request.method)

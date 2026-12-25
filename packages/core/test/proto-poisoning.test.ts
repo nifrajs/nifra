@@ -152,9 +152,18 @@ describe("parseJsonGuarded - policy matrix", () => {
   test("adversarial nesting does not blow the call stack (iterative walk)", () => {
     const depth = 10_000
     const text = `${'{"a":'.repeat(depth)}{"__proto__":{"x":1}}${"}".repeat(depth)}`
-    expect(() => parseJsonGuarded(text, "reject")).toThrow()
-    const stripped = parseJsonGuarded(text, "strip")
+    expect(() => parseJsonGuarded(text, "reject", 0)).toThrow()
+    const stripped = parseJsonGuarded(text, "strip", 0)
     expect(stripped).toBeDefined()
+  })
+
+  test("rejects nesting deeper than maxJsonDepth (default 64, configurable, 0 disables)", () => {
+    const deep65 = `${"[".repeat(65)}0${"]".repeat(65)}`
+    const deep64 = `${"[".repeat(64)}0${"]".repeat(64)}`
+    expect(parseJsonGuarded(deep64, "reject")).toBeDefined()
+    expect(() => parseJsonGuarded(deep65, "reject")).toThrow(/json_depth_exceeded/)
+    expect(() => parseJsonGuarded(deep64, "reject", 10)).toThrow(/json_depth_exceeded/)
+    expect(parseJsonGuarded(deep65, "reject", 0)).toBeDefined()
   })
 })
 

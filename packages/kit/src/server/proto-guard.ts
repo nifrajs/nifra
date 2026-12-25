@@ -16,6 +16,7 @@ const JSON_DEPTH_EXCEEDED = new SyntaxError("json_depth_exceeded")
  */
 export function assertJsonDepth(text: string, maxDepth = DEFAULT_MAX_JSON_DEPTH): void {
   if (maxDepth <= 0 || text.length <= maxDepth) return
+  if (SKIP_STRINGS) return assertJsonDepthSkipping(text, maxDepth)
   let depth = 0
   let inString = false
   for (let i = 0; i < text.length; i++) {
@@ -30,6 +31,32 @@ export function assertJsonDepth(text: string, maxDepth = DEFAULT_MAX_JSON_DEPTH)
     }
     if (code === 34 /* " */) {
       inString = true
+    } else if (code === 123 /* { */ || code === 91 /* [ */) {
+      if (++depth > maxDepth) throw JSON_DEPTH_EXCEEDED
+    } else if (code === 125 /* } */ || code === 93 /* ] */) {
+      if (depth > 0) depth--
+    }
+  }
+}
+
+// Benchmark switch.
+const SKIP_STRINGS = globalThis.process?.env?.DEPTH_SCAN === "skip"
+
+/** The same check, finding each string's closing quote with `indexOf` rather than walking it. */
+export function assertJsonDepthSkipping(text: string, maxDepth: number): void {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code === 34 /* " */) {
+      let end = text.indexOf('"', i + 1)
+      while (end !== -1) {
+        let slashes = 0
+        while (text.charCodeAt(end - 1 - slashes) === 92 /* \ */) slashes++
+        if (slashes % 2 === 0) break
+        end = text.indexOf('"', end + 1)
+      }
+      if (end === -1) return
+      i = end
     } else if (code === 123 /* { */ || code === 91 /* [ */) {
       if (++depth > maxDepth) throw JSON_DEPTH_EXCEEDED
     } else if (code === 125 /* } */ || code === 93 /* ] */) {

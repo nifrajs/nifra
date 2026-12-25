@@ -266,7 +266,7 @@ for (const validationOrder of ["validate-before-auth", "auth-before-validation"]
 
 test("native general plans fall back for inbound deadlines without response hooks", async () => {
   let handlers = 0
-  const app = server({ acceptInboundDeadlines: true, logger: silentLogger })
+  const app = server({ acceptInboundDeadlines: true, requestTimeoutMs: 0, logger: silentLogger })
     .beforeHandle(() => undefined)
     .beforeHandle(() => undefined)
     .get("/native-budget/:id", (c) => {
@@ -332,7 +332,7 @@ test("native general plans cannot skip capacity admission", async () => {
 
 test("native general plans retain deadline admission and finalized response hooks", async () => {
   let finalized = 0
-  const app = server({ acceptInboundDeadlines: true, logger: silentLogger })
+  const app = server({ acceptInboundDeadlines: true, requestTimeoutMs: 0, logger: silentLogger })
     .use(responseObserver())
     .onResponseFinalized(() => {
       finalized += 1

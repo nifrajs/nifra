@@ -44,7 +44,7 @@ function req(path: string, init?: RequestInit): Request {
 
 describe("resolveNode - JSON-data fast path", () => {
   test("plain object → kind:json, status 200, pre-stringified body, no headers/cookies", async () => {
-    const app = server()
+    const app = server({ securityHeaders: false })
       .use(nodeDirect())
       .get("/u/:id", (c) => ({ id: c.params.id }))
     const outcome = await app.resolveNode(req("/u/42"))
@@ -97,7 +97,7 @@ describe("resolveNode - JSON-data fast path", () => {
   })
 
   test("c.set.status + c.set.headers flow through to the json outcome", async () => {
-    const app = server()
+    const app = server({ securityHeaders: false })
       .use(nodeDirect())
       .post("/make", (c) => {
         c.set.status = 201
@@ -253,7 +253,7 @@ describe("resolveNode - responses built outside the handler's plain return", () 
 
   test("a lazy body outcome takes the c.set headers it lacks; its own and body headers win", async () => {
     const responseResult = Symbol.for("nifra.response.result")
-    const app = server()
+    const app = server({ securityHeaders: false })
       .use(nodeDirect())
       .get("/lazy/:cookie", (c) => {
         c.set.headers["cache-control"] = "no-store"
@@ -285,7 +285,7 @@ describe("resolveNode - responses built outside the handler's plain return", () 
 
   test("a lazy 1xx body outcome takes no c.set headers", async () => {
     const responseResult = Symbol.for("nifra.response.result")
-    const app = server()
+    const app = server({ securityHeaders: false })
       .use(nodeDirect())
       .get("/early", (c) => {
         c.set.headers["cache-control"] = "no-store"

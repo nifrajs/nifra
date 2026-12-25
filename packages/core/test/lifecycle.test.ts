@@ -461,7 +461,7 @@ describe("fused web lane parity (bare routes)", () => {
   })
 
   test("fused bare routes preserve platform context on the lazy request context", async () => {
-    const app = server().get("/u/:id", (c) => ({
+    const app = server({ requestTimeoutMs: 0 }).get("/u/:id", (c) => ({
       id: c.params.id,
       env: c.env,
       clientIp: c.clientIp,

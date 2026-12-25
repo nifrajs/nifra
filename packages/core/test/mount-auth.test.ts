@@ -170,7 +170,11 @@ describe("authenticate() stages gate the mounts registered after them", () => {
 
   test("a gated mount never takes the Node native lane", () => {
     const native = Object.assign(legacy, { [NODE_NATIVE_MOUNT]: () => {} })
-    const open = server().mountFetch("/legacy", native)
+    const open = server({
+      securityHeaders: false,
+      rejectMethodOverride: false,
+      requestTimeoutMs: 0,
+    }).mountFetch("/legacy", native)
     const gated = server().authenticate(token).mountFetch("/legacy", native)
     const request = new Request("http://test/legacy/a")
     expect(open[RESOLVE_NODE_MOUNT](request)).toBeDefined()

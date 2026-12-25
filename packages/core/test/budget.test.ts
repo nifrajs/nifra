@@ -134,7 +134,7 @@ describe("request deadline admission", () => {
 
   test("no configured or inbound deadline preserves the unbounded path", async () => {
     let remaining = 0
-    const app = server().get("/budget", (c) => {
+    const app = server({ requestTimeoutMs: 0 }).get("/budget", (c) => {
       remaining = c.budget.remaining()
       return "ok"
     })
@@ -145,7 +145,7 @@ describe("request deadline admission", () => {
   test("ignores an inbound deadline unless the trust boundary explicitly opts in", async () => {
     let calls = 0
     let remaining = 0
-    const app = server().get("/budget", (c) => {
+    const app = server({ requestTimeoutMs: 0 }).get("/budget", (c) => {
       calls++
       remaining = c.budget.remaining()
       return "ok"

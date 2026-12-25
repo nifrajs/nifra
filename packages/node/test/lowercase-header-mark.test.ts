@@ -52,7 +52,7 @@ async function wireNames(app: ReturnType<typeof server>): Promise<string[]> {
 
 test("a marked all-lowercase record ships exactly its own names, and no symbol leaks", async () => {
   const names = await wireNames(
-    server({ logger: silentLogger })
+    server({ logger: silentLogger, securityHeaders: false })
       .use(responseObserver())
       .onResponseHeaders((headers) => {
         headers.set("x-portable", "1")
@@ -114,7 +114,7 @@ test("a frozen lowercase record uses the normalization fallback", async () => {
 
 test("a hookless app's declared statics ship their names, marked without any scan", async () => {
   const names = await wireNames(
-    server({ logger: silentLogger })
+    server({ logger: silentLogger, securityHeaders: false })
       .responseHeaders({ "X-Static": "1" })
       .get("/", (c) => {
         c.set.headers["x-own"] = "2"

@@ -14,7 +14,7 @@ import { NIFRA_PLATFORM_CLIENT_IP_DERIVED, resolveClientIp } from "@nifrajs/kit/
 import { crossSiteFormRefused } from "@nifrajs/kit/server/form-origin"
 import { declaredHeaderNames, declaredHeaders, headerObjectOf } from "@nifrajs/kit/server/headers"
 import { isRoutableMethod, plainError } from "@nifrajs/kit/server/http"
-import { guardParsedValue } from "@nifrajs/kit/server/proto-guard"
+import { guardParsedValue, parseJsonGuarded } from "@nifrajs/kit/server/proto-guard"
 import { queryObjectOf } from "@nifrajs/kit/server/query"
 import { fusedRespond, fusedRespondNoSet, toResponse } from "@nifrajs/kit/server/respond"
 import {
@@ -700,10 +700,22 @@ export function buildFusedBodyRunner<Ctx>(
     const framed = runtimeFramedJson(source, maxBodyBytes)
     if (framed !== undefined) {
       const invalid = (): T => wrapResponse(plainError(400, "invalid_json"))
+      const depth = state.maxJsonDepth
+      if (depth > 0 && framed.text !== undefined) {
+        return framed.text().then((text) => {
+          let value: unknown
+          try {
+            value = parseJsonGuarded(text, state.protoPoisoning, depth)
+          } catch {
+            return invalid()
+          }
+          return runParsed(value, ctx, finalize, wrapResponse)
+        }, invalid)
+      }
       return framed.json().then((parsed) => {
         let value: unknown
         try {
-          value = guardParsedValue(parsed, state.protoPoisoning, state.maxJsonDepth)
+          value = guardParsedValue(parsed, state.protoPoisoning)
         } catch {
           return invalid()
         }

@@ -3,7 +3,12 @@ import { drainCapped, hasTrustedBodyFraming, parseContentLength, RAW_BODY_READER
 import { type FormOrigins, formOriginAllowed, isFormMediaType } from "./form-origin.ts"
 import { plainError } from "./http.ts"
 import type { ProtoPoisoning } from "./proto-guard.ts"
-import { DEFAULT_MAX_JSON_DEPTH, guardParsedValue, parseJsonGuarded } from "./proto-guard.ts"
+import {
+  assertJsonDepth,
+  DEFAULT_MAX_JSON_DEPTH,
+  guardParsedValue,
+  parseJsonGuarded,
+} from "./proto-guard.ts"
 import { isJsonMediaType, isUrlEncodedForm, readBoundedForm } from "./query.ts"
 import type { DenoSlots, ResponseResult } from "./runtime-core.ts"
 import {
@@ -23,7 +28,10 @@ type FramedJsonSource = RequestSource & {
   readonly [RAW_BODY_READERS]?: FramedJsonSource
   readonly bytes?: () => Promise<Uint8Array>
   readonly text?: () => Promise<string>
-  readonly jsonWithByteLength?: () => Promise<{
+  readonly jsonWithByteLength?: (
+    check?: (text: string, maxDepth: number) => void,
+    maxDepth?: number,
+  ) => Promise<{
     readonly value: unknown
     readonly byteLength: number
   }>
@@ -120,7 +128,7 @@ export const readBoundedJsonSource = /* @__PURE__ */ jsonSourceReader(nativeJson
 export function runtimeFramedJson(
   source: RequestSource,
   maxBytes: number,
-): Pick<RequestSource, "json"> | undefined {
+): Pick<FramedJsonSource, "json" | "text"> | undefined {
   if (nativeJsonKeepsBom || !hasTrustedBodyFraming(source)) return undefined
   const req: FramedJsonSource = source
   if (preDecodedBody(req) !== undefined || req[RAW_BODY_READERS] !== undefined) return undefined
@@ -187,8 +195,9 @@ export function readBoundedJsonNow<T>(
 
     // A trusted runtime frame makes Content-Length the byte bound. Wrapped or untrusted sources
     // must keep the delivered-byte check below, and chunked bodies must keep the streaming cap.
+    const needsText = maxJsonDepth > 0
     if (
-      keepBom &&
+      (keepBom || needsText) &&
       raw === req &&
       hasTrustedBodyFraming(req) &&
       raw.text !== undefined &&
@@ -222,7 +231,7 @@ export function readBoundedJsonNow<T>(
       )
     }
 
-    if (hasTrustedBodyFraming(req) && !keepBom) {
+    if (hasTrustedBodyFraming(req) && !keepBom && !needsText) {
       return raw.json().then(
         (parsed) => {
           let guarded: unknown
@@ -238,7 +247,7 @@ export function readBoundedJsonNow<T>(
     }
 
     if (headerOf(req, "transfer-encoding") === null) {
-      const now = raw.jsonNow
+      const now = needsText ? undefined : raw.jsonNow
       if (now !== undefined) {
         let ready: { readonly value: unknown; readonly byteLength: number } | undefined
         let malformed = false
@@ -265,19 +274,13 @@ export function readBoundedJsonNow<T>(
       }
       const jsonWithByteLength = raw.jsonWithByteLength
       if (jsonWithByteLength !== undefined) {
-        return jsonWithByteLength.call(raw).then(
-          ({ value, byteLength }) =>
-            settleParsed(
-              value,
-              byteLength,
-              length,
-              maxBytes,
-              protoPoisoning,
-              onResult,
-              maxJsonDepth,
-            ),
-          () => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),
-        )
+        return jsonWithByteLength
+          .call(raw, needsText ? assertJsonDepth : undefined, maxJsonDepth)
+          .then(
+            ({ value, byteLength }) =>
+              settleParsed(value, byteLength, length, maxBytes, protoPoisoning, onResult, 0),
+            () => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),
+          )
       }
 
       const settle = (bytes: Uint8Array) => {
