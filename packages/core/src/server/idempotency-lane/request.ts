@@ -1,4 +1,4 @@
-import { markTransportCap, transportCapOf } from "@nifrajs/kit/server/body"
+import { markTransportCap, transportCapOf, transportJsonDepthOf } from "@nifrajs/kit/server/body"
 import { carryToCopy } from "@nifrajs/kit/server/request-local"
 import { PRE_DECODED_BODY, preDecodedBody, requestOf } from "@nifrajs/kit/server/runtime-core"
 import type { Platform } from "../context.ts"
@@ -48,7 +48,7 @@ export function prepareRequest(source: RequestSource, platform: Platform | undef
   }
   // The lanes, and any hook an auth-first route runs before the gate, read this copy's body.
   const cap = transportCapOf(source)
-  if (cap !== undefined) markTransportCap(prepared, cap)
+  if (cap !== undefined) markTransportCap(prepared, cap, transportJsonDepthOf(source))
   PREPARED.set(prepared, state)
   return prepared
 }

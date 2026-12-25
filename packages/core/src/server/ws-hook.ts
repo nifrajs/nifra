@@ -24,7 +24,11 @@ export interface BunWsHandlers {
 /** What `@nifrajs/core/ws` registers: everything `server.ts` and `toFetchHandler` need at runtime. */
 export interface WsRuntime {
   /** `wrapWebSocketMessageValidation` - applied once at `app.ws()` registration. */
-  wrapHandler(handler: WebSocketHandler, protoPoisoning: ProtoPoisoning): WebSocketHandler
+  wrapHandler(
+    handler: WebSocketHandler,
+    protoPoisoning: ProtoPoisoning,
+    maxJsonDepth?: number,
+  ): WebSocketHandler
   /** `handshakeUpgradeStep` - the step a handshake's route chain ends in. */
   upgradeStep(handler: WebSocketHandler): (ctx: WebSocketContext) => unknown
   /** `acceptedHandshake` - the acceptance a chain ended in, `undefined` when it refused. */

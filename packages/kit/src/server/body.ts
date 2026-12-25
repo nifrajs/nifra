@@ -1,4 +1,5 @@
 import { jsonError } from "./http.ts"
+import { assertJsonDepth, DEFAULT_MAX_JSON_DEPTH } from "./proto-guard.ts"
 import { carryToCopy } from "./request-local.ts"
 
 /** Default request-body cap shared by the full Server and the compact edge server. */
@@ -177,9 +178,14 @@ const CLIENT_BODY_ERRORS = new WeakMap<WeakKey, "invalid_json" | "invalid_form">
 export const clientBodyErrorCode = (err: unknown): "invalid_json" | "invalid_form" | undefined =>
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: WeakMap.get returns undefined for every non-key, including primitives.
   CLIENT_BODY_ERRORS.get(err as WeakKey)
-function parseClientJson(bytes: Uint8Array): unknown {
+function parseClientJson(
+  bytes: Uint8Array,
+  maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
+): unknown {
   try {
-    return JSON.parse(CAP_DECODER.decode(bytes))
+    const text = CAP_DECODER.decode(bytes)
+    assertJsonDepth(text, maxJsonDepth)
+    return JSON.parse(text)
   } catch (error) {
     if (error instanceof Error) CLIENT_BODY_ERRORS.set(error, "invalid_json")
     throw error
@@ -191,6 +197,8 @@ function clientFormError(error: unknown): never {
 }
 /** Key under which the dispatcher marks a source with its route's transport byte cap. */
 const TRANSPORT_CAP = Symbol("nifra.body.transportCap")
+/** Key under which the dispatcher marks a source with its JSON nesting depth cap. */
+const TRANSPORT_JSON_DEPTH = Symbol("nifra.body.transportJsonDepth")
 /** The transport cap's over-cap rejection: the flat error a shadowed direct reader throws (and the
  * capped `body` stream errors with). The lifecycle already treats a thrown `Response` as control
  * flow (the `c.boundedBody` contract), so an over-cap direct read answers 413 like every other cap. */
@@ -339,7 +347,12 @@ function requestBodyReaders(request: Request): RawBodyReaders {
   if (typeof request.bytes === "function") raw.bytes = request.bytes.bind(request)
   return raw
 }
-function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBodyReaders): void {
+function capRequestBodyReads(
+  request: Request,
+  maxBytes: number,
+  preset?: RawBodyReaders,
+  maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
+): void {
   if (TRANSPORT_CAPPED.has(request)) return
   // The cap is a configured limit (checked at construction), not request data.
   TRANSPORT_CAPPED.add(request)
@@ -400,7 +413,7 @@ function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBod
   // reuses its buffer"); `bytes()` below copies.
   shadowed.arrayBuffer = () => cappedBytes().then(exactArrayBuffer)
   shadowed.bytes = () => cappedBytes().then((bytes) => bytes.slice())
-  shadowed.json = () => cappedBytes().then(parseClientJson)
+  shadowed.json = () => cappedBytes().then((bytes) => parseClientJson(bytes, maxJsonDepth))
   shadowed.text = () => cappedBytes().then((bytes) => CAP_DECODER.decode(bytes))
   shadowed.blob = () =>
     cappedBytes().then(
@@ -423,7 +436,7 @@ function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBod
     const rawClone = request.clone.bind(request) as () => Request
     shadowed.clone = () => {
       const clone = rawClone()
-      capRequestBodyReads(clone, maxBytes)
+      capRequestBodyReads(clone, maxBytes, undefined, maxJsonDepth)
       return clone
     }
   }
@@ -451,20 +464,32 @@ function capRequestBodyReads(request: Request, maxBytes: number, preset?: RawBod
   })
 }
 /** Defer installing the direct-read limit until application code accesses the request. */
-export function markTransportCap(source: object, maxBytes: number): void {
-  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Dispatch owns this private cap slot on each extensible request source.
-  ;(source as { [TRANSPORT_CAP]?: number })[TRANSPORT_CAP] = maxBytes
+export function markTransportCap(
+  source: object,
+  maxBytes: number,
+  maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
+): void {
+  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Dispatch owns these private cap slots on each extensible request source.
+  const marked = source as { [TRANSPORT_CAP]?: number; [TRANSPORT_JSON_DEPTH]?: number }
+  marked[TRANSPORT_CAP] = maxBytes
+  marked[TRANSPORT_JSON_DEPTH] = maxJsonDepth
 }
 /** The cap {@link markTransportCap} set on `source`, for a copy that must keep it. */
 export function transportCapOf(source: object): number | undefined {
   const cap: unknown = Reflect.get(source, TRANSPORT_CAP)
   return typeof cap === "number" ? cap : undefined
 }
+/** The JSON nesting depth cap {@link markTransportCap} set on `source`, for a copy that must keep it. */
+export function transportJsonDepthOf(source: object): number | undefined {
+  const depth: unknown = Reflect.get(source, TRANSPORT_JSON_DEPTH)
+  return typeof depth === "number" ? depth : undefined
+}
 /** Shadow native readers on the same request so identity and transport metadata survive. */
 export function applyTransportCap(source: object, request: Request): void {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Dispatch supplies the optional cap and adapters supply raw readers under the same contract.
   const transport = source as {
     [TRANSPORT_CAP]?: number
+    [TRANSPORT_JSON_DEPTH]?: number
     rawBodyReaders?: () => RawBodyReaders
     [RAW_BODY_READERS]?: RawBodyReaders
   }
@@ -474,9 +499,10 @@ export function applyTransportCap(source: object, request: Request): void {
   if (maxBytes === undefined || TRANSPORT_CAPPED.has(request)) return
   const provide = transport.rawBodyReaders
   const preset = provide === undefined ? undefined : provide.call(source)
+  const maxJsonDepth = transport[TRANSPORT_JSON_DEPTH] ?? DEFAULT_MAX_JSON_DEPTH
   // A bodiless request is capped too: its `json()` must fail the way a capped one does, as a client
   // input error, and Bun.serve hands over `Content-Length: 0` with no body where others give one.
-  capRequestBodyReads(request, maxBytes, preset)
+  capRequestBodyReads(request, maxBytes, preset, maxJsonDepth)
   // A wrapper source (Node's lazy source) delegates its own body readers to the request once it
   // materializes - which are now the shadowed ones. Mirror the raw-reader stash onto the source so
   // framework readers (`rawBodySourceOf(source)`) keep reading pre-shadow there too.

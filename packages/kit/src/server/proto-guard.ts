@@ -1,23 +1,64 @@
 /** Policy for prototype-sensitive keys in parsed data. */
 export type ProtoPoisoning = "reject" | "strip" | "ignore"
 
+/** Default maximum nesting depth for JSON objects and arrays before `JSON.parse()` runs (`0` disables). */
+export const DEFAULT_MAX_JSON_DEPTH = 64
+
 /** Thrown (as a reused singleton - never surfaced, always mapped to a flat 400) on `"reject"`. */
 const POISONED = new Error("json_proto_poisoning")
 
-/** Parse JSON and apply the requested prototype policy. */
-export function parseJsonGuarded(text: string, policy: ProtoPoisoning): unknown {
+/** Thrown (reused singleton, mapped to flat 400 `invalid_json`) when JSON nesting exceeds the cap. */
+const JSON_DEPTH_EXCEEDED = new SyntaxError("json_depth_exceeded")
+
+/**
+ * Single-pass, string-aware nesting depth check run before `JSON.parse()` to prevent stack
+ * exhaustion on deeply nested payloads. `maxDepth <= 0` disables the cap.
+ */
+export function assertJsonDepth(text: string, maxDepth = DEFAULT_MAX_JSON_DEPTH): void {
+  if (maxDepth <= 0 || text.length <= maxDepth) return
+  let depth = 0
+  let inString = false
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (inString) {
+      if (code === 92 /* \ */) {
+        i++
+      } else if (code === 34 /* " */) {
+        inString = false
+      }
+      continue
+    }
+    if (code === 34 /* " */) {
+      inString = true
+    } else if (code === 123 /* { */ || code === 91 /* [ */) {
+      if (++depth > maxDepth) throw JSON_DEPTH_EXCEEDED
+    } else if (code === 125 /* } */ || code === 93 /* ] */) {
+      if (depth > 0) depth--
+    }
+  }
+}
+
+/** Parse JSON with pre-parse nesting depth cap and the requested prototype policy. */
+export function parseJsonGuarded(
+  text: string,
+  policy: ProtoPoisoning = "reject",
+  maxDepth = DEFAULT_MAX_JSON_DEPTH,
+): unknown {
+  assertJsonDepth(text, maxDepth)
   return guardParsedValue(JSON.parse(text), policy)
 }
 
-/** Apply the prototype policy iteratively to a parsed JSON tree. */
-export function guardParsedValue(value: unknown, policy: ProtoPoisoning): unknown {
-  if (policy === "ignore") return value
-  return sweep(value, policy)
+/** Apply the prototype policy (and optional nesting depth cap) iteratively to a parsed JSON tree. */
+export function guardParsedValue(value: unknown, policy: ProtoPoisoning, maxDepth = 0): unknown {
+  if (policy === "ignore" && maxDepth <= 0) return value
+  return sweep(value, policy, maxDepth)
 }
 
 /** Reused walk stack - `sweep` is synchronous and single-threaded, and a thrown rejection can
  * leave residue, so each entry clears it. Saves one array allocation per swept request. */
 const STORAGE: unknown[] = []
+/** Parallel depth stack used only when `maxDepth > 0`. */
+const DEPTHS: number[] = []
 // Reuse at most 1,024 logical slots between requests; larger walks use the existing full reset.
 const MAX_REUSED_STACK = 1024
 // JSC keeps native Array.pop on this hot path; a JS cursor lets it inline the stack operations.
@@ -38,61 +79,91 @@ const STACK = !INDEXED_STACK
       },
     }
 
-function sweep(root: unknown, policy: "reject" | "strip"): unknown {
+function sweep(root: unknown, policy: ProtoPoisoning, maxDepth: number): unknown {
   if (root === null || typeof root !== "object") return root
+  const checkDepth = maxDepth > 0
+  if (checkDepth && 1 > maxDepth) throw JSON_DEPTH_EXCEEDED
   const stack = STACK
   // Only a custom getter throwing mid-walk can leave work for the next request.
   if (stack.length > 0) {
     stack.length = 0
     STORAGE.length = 0
   }
+  if (checkDepth) DEPTHS[0] = 1
   stack.push(root)
+  const checkProto = policy !== "ignore"
   while (stack.length > 0) {
+    const depth = checkDepth ? DEPTHS[stack.length - 1]! : 0
     const node = stack.pop()!
     if (Array.isArray(node)) {
+      const nextDepth = depth + 1
       for (let i = 0; i < node.length; i++) {
         const item = node[i]
-        if (item !== null && typeof item === "object") stack.push(item)
+        if (item !== null && typeof item === "object") {
+          if (checkDepth) {
+            if (nextDepth > maxDepth) {
+              stack.length = 0
+              STORAGE.length = 0
+              throw JSON_DEPTH_EXCEEDED
+            }
+            DEPTHS[stack.length] = nextDepth
+          }
+          stack.push(item)
+        }
       }
       continue
     }
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only non-null objects reach this loop and each indexed value is still unknown.
     const record = node as Record<string, unknown>
+    const nextDepth = depth + 1
     for (const key in record) {
       const value = record[key]
       const nested = value !== null && typeof value === "object"
-      if (key.length === 9 && key.charCodeAt(0) === 95 /* _ */ && key === "__proto__") {
-        if (policy === "reject") {
-          stack.length = 0
-          STORAGE.length = 0
-          throw POISONED
+      if (checkProto) {
+        if (key.length === 9 && key.charCodeAt(0) === 95 /* _ */ && key === "__proto__") {
+          if (policy === "reject") {
+            stack.length = 0
+            STORAGE.length = 0
+            throw POISONED
+          }
+          // biome-ignore lint/complexity/useLiteralKeys: bracket access keeps the guarded key an explicit string, never a prototype walk
+          // biome-ignore lint/suspicious/noProto: this deletes an own "__proto__" key from a parsed record, it never reads the accessor
+          delete record["__proto__"]
+          continue
         }
-        // biome-ignore lint/complexity/useLiteralKeys: bracket access keeps the guarded key an explicit string, never a prototype walk
-        // biome-ignore lint/suspicious/noProto: this deletes an own "__proto__" key from a parsed record, it never reads the accessor
-        delete record["__proto__"]
-        continue
-      }
-      if (
-        key.length === 11 &&
-        key.charCodeAt(0) === 99 /* c */ &&
-        key === "constructor" &&
-        nested &&
-        Object.hasOwn(value, "prototype")
-      ) {
-        if (policy === "reject") {
-          stack.length = 0
-          STORAGE.length = 0
-          throw POISONED
+        if (
+          key.length === 11 &&
+          key.charCodeAt(0) === 99 /* c */ &&
+          key === "constructor" &&
+          nested &&
+          Object.hasOwn(value, "prototype")
+        ) {
+          if (policy === "reject") {
+            stack.length = 0
+            STORAGE.length = 0
+            throw POISONED
+          }
+          // biome-ignore lint/complexity/useLiteralKeys: bracket access keeps the guarded key an explicit string, never a prototype walk
+          delete record["constructor"]
+          continue
         }
-        // biome-ignore lint/complexity/useLiteralKeys: bracket access keeps the guarded key an explicit string, never a prototype walk
-        delete record["constructor"]
-        continue
       }
-      if (nested) stack.push(value)
+      if (nested) {
+        if (checkDepth) {
+          if (nextDepth > maxDepth) {
+            stack.length = 0
+            STORAGE.length = 0
+            throw JSON_DEPTH_EXCEEDED
+          }
+          DEPTHS[stack.length] = nextDepth
+        }
+        stack.push(value)
+      }
     }
   }
   // Bun pops clear their references immediately, so ordinary requests can reuse the empty buffer.
   if (INDEXED_STACK && STORAGE.length > MAX_REUSED_STACK) STORAGE.length = 0
+  if (checkDepth && DEPTHS.length > MAX_REUSED_STACK) DEPTHS.length = 0
   return root
 }
 

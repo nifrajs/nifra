@@ -1,4 +1,5 @@
 import {
+  DEFAULT_MAX_JSON_DEPTH,
   guardDecodedValue,
   type ProtoPoisoning,
   parseJsonGuarded,
@@ -46,6 +47,7 @@ export function acceptedHandshake(result: unknown): { readonly data: unknown } |
 export function wrapWebSocketMessageValidation(
   handler: WebSocketHandler,
   protoPoisoning: ProtoPoisoning = "reject",
+  maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
 ): WebSocketHandler {
   const schema = handler.messageSchema
   if (schema === undefined) return handler
@@ -62,7 +64,7 @@ export function wrapWebSocketMessageValidation(
       const text = typeof raw === "string" ? raw : WS_MESSAGE_DECODER.decode(raw)
       parsed =
         handler.transport === undefined
-          ? parseJsonGuarded(text, protoPoisoning)
+          ? parseJsonGuarded(text, protoPoisoning, maxJsonDepth)
           : guardDecodedValue(
               decodeTransportFrame(text, handler.transport.registry, {
                 ...(handler.transport.maxBytes === undefined

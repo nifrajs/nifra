@@ -63,6 +63,7 @@ export function contextlessBareError<Ctx, T>(
     platform,
     state.maxBodyBytes,
     state.protoPoisoning,
+    state.maxJsonDepth,
   )
   logRequestError(state, err, ctx)
   return internalErrorResponse(wrapResponse)
@@ -100,6 +101,7 @@ export function readAndValidateBody<Ctx>(
     BODY_ERROR,
     bodySchema,
     state.formOrigins,
+    state.maxJsonDepth,
   )
 }
 
@@ -484,6 +486,7 @@ export function onRequestFailure<Ctx, T>(
     platform,
     state.maxBodyBytes,
     state.protoPoisoning,
+    state.maxJsonDepth,
   )
   if (state.onErrorHooks.length === 0) {
     logRequestError(state, err, ctx)

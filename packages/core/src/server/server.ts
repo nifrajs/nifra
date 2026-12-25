@@ -23,6 +23,7 @@ import { type ClientIpTrust, resolveClientIp } from "@nifrajs/kit/server/client-
 import { declaredHeaders, headerObjectOf } from "@nifrajs/kit/server/headers"
 import { isRoutableMethod, jsonError, urlPartsOf } from "@nifrajs/kit/server/http"
 import type { NotFoundLane } from "@nifrajs/kit/server/not-found-answer"
+import { DEFAULT_MAX_JSON_DEPTH } from "@nifrajs/kit/server/proto-guard"
 import { type QueryValue, queryObjectOf, searchOf } from "@nifrajs/kit/server/query"
 import {
   applyStaticResponseHeaders,
@@ -276,6 +277,14 @@ export type {
 
 let wsChanges = 0
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
+const ALLOW_METHOD_OVERRIDE = Symbol.for("nifra.server.allowMethodOverride")
+const DEFAULT_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+})
+
 export { pathnameOf, urlPartsOf } from "@nifrajs/kit/server/http"
 export { plainValidationError } from "@nifrajs/kit/server/validation"
 export type {
@@ -377,7 +386,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
   /** @internal */
   readonly maxBodyBytes: number
   /** @internal */
+  readonly maxJsonDepth: number
+  /** @internal */
   readonly protoPoisoning: "reject" | "strip" | "ignore"
+  /** @internal */
+  rejectMethodOverride: boolean
   /** @internal */
   formOrigins: FormOrigins | undefined
   /** `trustBodyFraming`: mark every `app.fetch` request as runtime-framed (see ServerOptions). */
@@ -510,6 +523,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    */
   /** @internal */
   staticResponseHeaders: StaticResponseHeaders | undefined
+  private hasUserStaticResponseHeaders: boolean
   /** A group's view of the static headers its enclosing scopes declared before it was created. */
   declare private inheritedStatics: Readonly<Record<string, string>> | undefined
   /** A group's view of the plugins its enclosing scopes applied before it was created; unset while
@@ -581,7 +595,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     this.topics = options.topicAdapter
     const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
     assertByteLimit(maxBodyBytes, "maxBodyBytes")
+    const maxJsonDepth = options.maxJsonDepth ?? DEFAULT_MAX_JSON_DEPTH
+    assertByteLimit(maxJsonDepth, "maxJsonDepth")
+    this.maxJsonDepth = maxJsonDepth
     this.protoPoisoning = options.protoPoisoning ?? "reject"
+    this.rejectMethodOverride = options.rejectMethodOverride ?? true
     this.formOrigins = options.formOrigins
     this.trustBodyFraming = options.trustBodyFraming ?? false
     this.validateHost = options.validateHost ?? false
@@ -590,7 +608,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     assertByteLimit(wsMaxPayloadBytes, "wsMaxPayloadBytes")
     this.maxBodyBytes = maxBodyBytes
     this.wsMaxPayloadBytes = wsMaxPayloadBytes
-    this.requestTimeoutMs = options.requestTimeoutMs ?? 0
+    this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
     this.wsUpgradeTimeoutMs = options.wsUpgradeTimeoutMs ?? DEFAULT_WS_UPGRADE_TIMEOUT_MS
     const trust = options.clientIp
     if (
@@ -663,8 +681,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     this.hasRawNodeResponseHook = false
     this.onResponseFinalizedHooks = []
     this.staticResponseHeaders = undefined
+    this.hasUserStaticResponseHeaders = false
     this.wrapWebResponse = IDENTITY_RESPONSE
     this.webResponseTimeout = RESPONSE_TIMEOUT
+    if (options.securityHeaders !== false) {
+      this.addStaticResponseHeaders({ ...DEFAULT_SECURITY_HEADERS })
+    }
     this.responseBodyTag = undefined
     this.renderBodyAnchor = undefined
     this.responseBodyOwners = new Set()
@@ -1074,12 +1096,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
    */
   responseHeaders(record: Readonly<Record<string, string>>): this {
     this.assertConfigurable("responseHeaders()")
-    if (
-      hookAuditRuntime &&
-      process.env.NODE_ENV !== "production" &&
-      this.onResponseHooks.length === 0
-    )
-      tagStatic(this, Object.keys(record), record)
+    if (this.onResponseHooks.length === 0) {
+      this.hasUserStaticResponseHeaders = true
+      if (this.responseBodyTag !== undefined) delete this.responseBodyTag.renderJson
+      if (hookAuditRuntime && process.env.NODE_ENV !== "production")
+        tagStatic(this, Object.keys(record), record)
+    }
     return this.addStaticResponseHeaders(normalizeStaticResponseHeaders(record))
   }
 
@@ -1243,6 +1265,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         return this // idempotent: already applied
       }
       this.appliedPlugins.set(name, arg)
+    }
+    if (Reflect.get(arg, ALLOW_METHOD_OVERRIDE) === true) {
+      this.rejectMethodOverride = false
     }
     if (typeof arg === "function") {
       const evidence = assuranceDeclarationsOf(arg)
@@ -1676,8 +1701,12 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     this.topics ??= runtime.createTopics()
     // A `messageSchema` wraps `message` with validation once, here - every adapter then dispatches
     // already-validated, typed messages (Bun/Deno/Node/Workers) with no per-adapter code.
-    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The socket runtime validates the configured message schema before dispatch.
-    const wrapped = runtime.wrapHandler(handler as WebSocketHandler, this.protoPoisoning)
+    const wrapped = runtime.wrapHandler(
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The socket runtime validates the configured message schema before dispatch.
+      handler as WebSocketHandler,
+      this.protoPoisoning,
+      this.maxJsonDepth,
+    )
     const upgrade = runtime.upgradeStep(wrapped)
     for (const form of expandOptionalParams(path)) {
       // The chain an HTTP `GET` to `form` would capture now, ending in `upgrade()` instead of a
@@ -1817,6 +1846,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         if (
           render !== undefined &&
           first &&
+          !this.hasUserStaticResponseHeaders &&
           this.idempotencyRuntime === undefined &&
           this.responseBodyTag !== undefined
         ) {
@@ -2078,7 +2108,11 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       )
     }
     const fullPrefix = this.routePrefix + prefix
-    const scope = new Server<EmptyRegistry, Ctx, HookOutput>(this.options)
+    const scope = new Server<EmptyRegistry, Ctx, HookOutput>({
+      ...this.options,
+      securityHeaders: false,
+    })
+    scope.rejectMethodOverride = this.rejectMethodOverride
     scope.routePrefix = fullPrefix
     scope.inheritedStatics = { ...this.inheritedStatics, ...this.staticResponseHeaders?.record }
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Each source and destination hook array is selected by the same key.
@@ -2193,6 +2227,10 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         // The group's static declarations came before its own response hooks, so they are folded in
         // first - and fold themselves into a hook here if this server already has one (same ordering
         // rule as a direct `responseHeaders()` call).
+        if (source.hasUserStaticResponseHeaders && this.onResponseHooks.length === 0) {
+          this.hasUserStaticResponseHeaders = true
+          if (this.responseBodyTag !== undefined) delete this.responseBodyTag.renderJson
+        }
         if (hookAuditRuntime && process.env.NODE_ENV !== "production")
           adoptStaticTags(this, source, this.onResponseHooks.length > 0)
         this.addStaticResponseHeaders({ ...statics.record })
@@ -2214,6 +2252,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     const adoptedRender =
       source.responseBodyTag?.renderJson !== undefined &&
       this.onResponseHooks.length === 0 &&
+      !this.hasUserStaticResponseHeaders &&
       this.idempotencyRuntime === undefined &&
       source.onResponseHooks[0] === source.renderBodyAnchor
         ? source.responseBodyTag.renderJson
@@ -2286,7 +2325,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
     // Deno's `Request.url` is the target as sent; Bun, workerd and every `new Request()` parse it.
     // Route what the parsed URL says, so `/users/../admin` is `/admin` on every runtime.
     const target = requestTarget(req, this.validateHost, this.normalizeTarget)
-    if (target === true) return jsonError(400, "invalid_host")
+    if (target === true) return this.wrapWebResponse(jsonError(400, "invalid_host"))
     if (target !== false) {
       const rebuilt = withResolvedTarget(req, target)
       if (rebuilt === undefined) {
@@ -2327,6 +2366,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       this.onResponseFinalizedHooks.length > 0 ||
       this.capacityGate !== undefined ||
       this.staticResponseHeaders !== undefined ||
+      this.rejectMethodOverride ||
       this.requestTimeoutMs !== 0 ||
       this.acceptInboundDeadlines ||
       this.clientIpTrust !== undefined
@@ -2730,6 +2770,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       (err) => handleLifecycleError(this, entry, err, ctx, finalize, wrapResponse),
       entry.schema?.body,
       this.formOrigins,
+      this.maxJsonDepth,
     )
   }
 
@@ -2776,6 +2817,7 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
       allowStaticResponses &&
       !this.validateHost &&
       !this.normalizeTarget &&
+      !this.rejectMethodOverride &&
       this.requestTimeoutMs === 0 &&
       !this.acceptInboundDeadlines &&
       this.capacityGate === undefined &&

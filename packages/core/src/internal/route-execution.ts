@@ -79,6 +79,8 @@ interface RouteExecutionRuntime {
     wrapResponse: (response: Response | ResponseResult) => T,
   ): MaybePromise<T>
   readonly maxBodyBytes: number
+  readonly maxJsonDepth: number
+  readonly requestTimeoutMs: number
   readonly protoPoisoning: ProtoPoisoning
   readonly effectLedgerRuntime: EffectLedgerRuntime | undefined
   readonly logger: {
@@ -207,7 +209,16 @@ export function compileRouteExecutionPlan(options: {
     const server = runtime as typeof runtime & RouteExecutionRuntime
     const maxBodyBytes = entry.bodyLimit ?? UNLIMITED_BODY_BYTES
     const ctx = nativeContext
-      ? RequestContext.native(source, params, search, maxBodyBytes, platform, server.protoPoisoning)
+      ? RequestContext.native(
+          source,
+          params,
+          search,
+          maxBodyBytes,
+          platform,
+          server.protoPoisoning,
+          server.maxJsonDepth,
+          server.requestTimeoutMs > 0 ? server.requestTimeoutMs : undefined,
+        )
       : new RequestContext(
           source,
           params,
@@ -217,6 +228,7 @@ export function compileRouteExecutionPlan(options: {
           platform,
           maxBodyBytes,
           server.protoPoisoning,
+          server.maxJsonDepth,
         )
     // `c.json` writes by the route's contract, if it has one, so the reply and its check share one walk.
     // Only then: one more own property moves a context that holds a body out of its inline slots.

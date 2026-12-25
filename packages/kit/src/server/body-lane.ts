@@ -3,7 +3,7 @@ import { drainCapped, hasTrustedBodyFraming, parseContentLength, RAW_BODY_READER
 import { type FormOrigins, formOriginAllowed, isFormMediaType } from "./form-origin.ts"
 import { plainError } from "./http.ts"
 import type { ProtoPoisoning } from "./proto-guard.ts"
-import { guardParsedValue, parseJsonGuarded } from "./proto-guard.ts"
+import { DEFAULT_MAX_JSON_DEPTH, guardParsedValue, parseJsonGuarded } from "./proto-guard.ts"
 import { isJsonMediaType, isUrlEncodedForm, readBoundedForm } from "./query.ts"
 import type { DenoSlots, ResponseResult } from "./runtime-core.ts"
 import {
@@ -48,6 +48,7 @@ function settleParsed<T>(
   maxBytes: number,
   protoPoisoning: ProtoPoisoning,
   onResult: JsonResultContinuation<T> | undefined,
+  maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
 ): unknown {
   if (byteLength > length || byteLength > maxBytes) {
     const refused = plainError(413, "payload_too_large")
@@ -55,7 +56,7 @@ function settleParsed<T>(
   }
   let guarded: unknown
   try {
-    guarded = guardParsedValue(value, protoPoisoning)
+    guarded = guardParsedValue(value, protoPoisoning, maxJsonDepth)
   } catch {
     guarded = INVALID_JSON()
   }
@@ -69,6 +70,9 @@ export function jsonSourceReader(keepBom: boolean, slots: DenoSlots | undefined 
     req: RequestSource,
     maxBytes: number,
     protoPoisoning?: ProtoPoisoning,
+    onResult?: undefined,
+    onError?: undefined,
+    maxJsonDepth?: number,
   ): Promise<unknown | ResponseResult>
   function readBoundedJsonSource<T>(
     req: RequestSource,
@@ -76,6 +80,7 @@ export function jsonSourceReader(keepBom: boolean, slots: DenoSlots | undefined 
     protoPoisoning: ProtoPoisoning,
     onResult: JsonResultContinuation<T>,
     onError: JsonErrorContinuation<T>,
+    maxJsonDepth?: number,
   ): Promise<T>
   function readBoundedJsonSource<T>(
     req: RequestSource,
@@ -83,10 +88,20 @@ export function jsonSourceReader(keepBom: boolean, slots: DenoSlots | undefined 
     protoPoisoning: ProtoPoisoning = "reject",
     onResult?: JsonResultContinuation<T>,
     onError?: JsonErrorContinuation<T>,
+    maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
   ): Promise<unknown | ResponseResult | T> {
     let settled: MaybePromise<unknown | ResponseResult | T>
     try {
-      settled = readBoundedJsonNow(req, maxBytes, protoPoisoning, onResult, onError, keepBom, slots)
+      settled = readBoundedJsonNow(
+        req,
+        maxBytes,
+        protoPoisoning,
+        onResult,
+        onError,
+        keepBom,
+        slots,
+        maxJsonDepth,
+      )
     } catch (error) {
       // The continuation ran synchronously on a ready body: its throw is still this promise's rejection.
       return Promise.reject(error)
@@ -124,6 +139,9 @@ export function readBoundedJsonNow<T>(
   protoPoisoning: ProtoPoisoning,
   onResult: JsonResultContinuation<T>,
   onError: JsonErrorContinuation<T>,
+  keepBom?: boolean,
+  slots?: DenoSlots,
+  maxJsonDepth?: number,
 ): MaybePromise<T>
 export function readBoundedJsonNow<T>(
   req: RequestSource,
@@ -133,6 +151,7 @@ export function readBoundedJsonNow<T>(
   onError?: JsonErrorContinuation<T>,
   keepBom?: boolean,
   slots?: DenoSlots,
+  maxJsonDepth?: number,
 ): MaybePromise<unknown | ResponseResult | T>
 export function readBoundedJsonNow<T>(
   req: FramedJsonSource,
@@ -142,6 +161,7 @@ export function readBoundedJsonNow<T>(
   onError?: JsonErrorContinuation<T>,
   keepBom = nativeJsonKeepsBom,
   slots: DenoSlots | undefined = denoSlots,
+  maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
 ): MaybePromise<unknown | ResponseResult | T> {
   // `maxBytes` is a configured limit checked at construction; the ready-body fast path skips a
   // per-request re-check, the streaming readers below still check it.
@@ -179,7 +199,7 @@ export function readBoundedJsonNow<T>(
         let parsed: unknown
         try {
           held = denoBufferedText(req, slots)
-          if (held !== undefined) parsed = parseJsonGuarded(held, protoPoisoning)
+          if (held !== undefined) parsed = parseJsonGuarded(held, protoPoisoning, maxJsonDepth)
         } catch {
           parsed = INVALID_JSON()
         }
@@ -192,7 +212,7 @@ export function readBoundedJsonNow<T>(
         (text) => {
           let parsed: unknown
           try {
-            parsed = parseJsonGuarded(text, protoPoisoning)
+            parsed = parseJsonGuarded(text, protoPoisoning, maxJsonDepth)
           } catch {
             parsed = INVALID_JSON()
           }
@@ -207,7 +227,7 @@ export function readBoundedJsonNow<T>(
         (parsed) => {
           let guarded: unknown
           try {
-            guarded = guardParsedValue(parsed, protoPoisoning)
+            guarded = guardParsedValue(parsed, protoPoisoning, maxJsonDepth)
           } catch {
             guarded = INVALID_JSON()
           }
@@ -238,6 +258,7 @@ export function readBoundedJsonNow<T>(
             maxBytes,
             protoPoisoning,
             onResult,
+            maxJsonDepth,
           )
           return onResult === undefined ? Promise.resolve(settled) : settled
         }
@@ -246,7 +267,15 @@ export function readBoundedJsonNow<T>(
       if (jsonWithByteLength !== undefined) {
         return jsonWithByteLength.call(raw).then(
           ({ value, byteLength }) =>
-            settleParsed(value, byteLength, length, maxBytes, protoPoisoning, onResult),
+            settleParsed(
+              value,
+              byteLength,
+              length,
+              maxBytes,
+              protoPoisoning,
+              onResult,
+              maxJsonDepth,
+            ),
           () => (onResult === undefined ? INVALID_JSON() : onResult(INVALID_JSON())),
         )
       }
@@ -259,7 +288,7 @@ export function readBoundedJsonNow<T>(
         }
         let parsed: unknown
         try {
-          parsed = parseJsonGuarded(TEXT_DECODER.decode(bytes), protoPoisoning)
+          parsed = parseJsonGuarded(TEXT_DECODER.decode(bytes), protoPoisoning, maxJsonDepth)
         } catch {
           parsed = INVALID_JSON()
         }
@@ -286,7 +315,11 @@ export function readBoundedJsonNow<T>(
         parsed = plainError(413, "payload_too_large")
       } else {
         try {
-          parsed = parseJsonGuarded(TEXT_DECODER.decode(drained.bytes), protoPoisoning)
+          parsed = parseJsonGuarded(
+            TEXT_DECODER.decode(drained.bytes),
+            protoPoisoning,
+            maxJsonDepth,
+          )
         } catch {
           parsed = INVALID_JSON()
         }
@@ -334,6 +367,7 @@ export type FramedBodyArgs<T> = [
   onError: (err: unknown) => MaybePromise<T>,
   bodySchema?: object,
   formOrigins?: FormOrigins,
+  maxJsonDepth?: number,
 ]
 /** {@link readBodyFramed} that answers synchronously when the source already holds its body.
  * Positional parameters on purpose: a rest tuple costs an array walk on every request with a body. */
@@ -346,6 +380,7 @@ export function readBodyFramedNow<T>(
   onError: FramedBodyArgs<T>[5],
   bodySchema?: FramedBodyArgs<T>[6],
   formOrigins?: FramedBodyArgs<T>[7],
+  maxJsonDepth: number = DEFAULT_MAX_JSON_DEPTH,
 ): MaybePromise<T> {
   const contentType = headerOf(source, "content-type") ?? ""
   // A body a transport codec decoded keeps its media type; the JSON lane below takes its value.
@@ -384,6 +419,9 @@ export function readBodyFramedNow<T>(
       protoPoisoning,
       (parsed) => (isResponseResult(parsed) ? wrapResponse(parsed) : onParsed(parsed)),
       onError,
+      undefined,
+      undefined,
+      maxJsonDepth,
     )
   } catch (err) {
     return Promise.resolve(onError(err))

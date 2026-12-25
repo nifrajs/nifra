@@ -1,9 +1,9 @@
-import type { RequestBudget } from "@nifrajs/kit/budget"
+import { createRequestBudget, type RequestBudget } from "@nifrajs/kit/budget"
 import { applyTransportCap, readBoundedBytes } from "@nifrajs/kit/server/body"
 import { headerObjectOf } from "@nifrajs/kit/server/headers"
 import { plainError } from "@nifrajs/kit/server/http"
 import { jsonResponse, jsonText } from "@nifrajs/kit/server/json-response"
-import type { ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
+import { DEFAULT_MAX_JSON_DEPTH, type ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
 import { searchOf } from "@nifrajs/kit/server/query"
 import { residentText, residentTextsOn, responseJsonContentType } from "@nifrajs/kit/server/respond"
 import {
@@ -118,14 +118,49 @@ async function readBoundedJsonBodyOrThrow<T>(
   req: RequestSource,
   maxBodyBytes: number,
   protoPoisoning: ProtoPoisoning,
+  maxJsonDepth: number,
   maxBytes?: number,
 ): Promise<T> {
-  const parsed = await readBoundedJsonSource(req, maxBytes ?? maxBodyBytes, protoPoisoning)
+  const parsed = await readBoundedJsonSource(
+    req,
+    maxBytes ?? maxBodyBytes,
+    protoPoisoning,
+    undefined,
+    undefined,
+    maxJsonDepth,
+  )
   // The lane's own failures are the only branded values it can produce: a parsed JSON body is
   // `JSON.parse` output, which carries string keys only and so can never answer to a symbol brand.
   if (isResponseResult(parsed)) throw parsed
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The caller supplies the JSON shape and the branded error has already been thrown.
   return parsed as T
+}
+
+let pendingLazyController: AbortController | undefined
+const ASYNC_TIMEOUT_STATE = new WeakMap<
+  object,
+  { readonly controller: AbortController; readonly deadline: number }
+>()
+
+/** Reset before calling a handler on the lazy-timeout fast lane. */
+export function resetLazyTimeoutController(): void {
+  pendingLazyController = undefined
+}
+
+/** Claim any AbortController lazily allocated during a synchronous handler invocation. */
+export function takeLazyTimeoutController(): AbortController | undefined {
+  const controller = pendingLazyController
+  pendingLazyController = undefined
+  return controller
+}
+
+/** Bind an async timeout controller to a request source so post-await reads of `c.signal`/`c.budget` share it. */
+export function registerAsyncTimeoutState(
+  source: object,
+  controller: AbortController,
+  deadline: number,
+): void {
+  ASYNC_TIMEOUT_STATE.set(source, { controller, deadline })
 }
 
 /** Coerce `c.json`/`c.text`'s second arg - a status number (the common case) or a full `ResponseInit`. */
@@ -270,12 +305,16 @@ export class RequestContext implements RawContext {
   declare private readonly source: RequestSource
   declare private readonly maxBodyBytes: number
   declare private readonly protoPoisoning: ProtoPoisoning
+  declare private readonly maxJsonDepth: number
+  declare private lazyTimeoutMs: number | undefined
 
   constructor(
     source: RequestSource,
     params: Record<string, string>,
     maxBodyBytes: number,
     protoPoisoning?: ProtoPoisoning,
+    maxJsonDepth?: number,
+    lazyTimeoutMs?: number,
   )
   constructor(
     source: RequestSource,
@@ -286,16 +325,18 @@ export class RequestContext implements RawContext {
     platform: Platform | undefined,
     maxBodyBytes: number,
     protoPoisoning?: ProtoPoisoning,
+    maxJsonDepth?: number,
   )
   constructor(
     source: RequestSource,
     params: Record<string, string>,
     searchOrMaxBodyBytes: string | number | undefined,
     signalOrProtoPoisoning?: AbortSignal | ProtoPoisoning,
-    budget?: RequestBudget,
-    platform?: Platform,
+    budgetOrMaxJsonDepth?: RequestBudget | number,
+    platformOrLazyTimeoutMs?: Platform | number,
     maxBodyBytes?: number,
     protoPoisoning?: ProtoPoisoning,
+    maxJsonDepth?: number,
   ) {
     this.source = source
     this.params = params
@@ -303,22 +344,32 @@ export class RequestContext implements RawContext {
       this.maxBodyBytes = searchOrMaxBodyBytes
       this.protoPoisoning =
         typeof signalOrProtoPoisoning === "string" ? signalOrProtoPoisoning : "reject"
+      this.maxJsonDepth =
+        typeof budgetOrMaxJsonDepth === "number" ? budgetOrMaxJsonDepth : DEFAULT_MAX_JSON_DEPTH
+      if (typeof platformOrLazyTimeoutMs === "number" && platformOrLazyTimeoutMs > 0) {
+        this.lazyTimeoutMs = platformOrLazyTimeoutMs
+      }
       return
     }
     if (searchOrMaxBodyBytes !== undefined) this.searchValue = searchOrMaxBodyBytes
     // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the short constructor overload accepts a string, and it returned above.
     this.signalValue = signalOrProtoPoisoning as AbortSignal | undefined
-    this.budgetValue = budget
-    if (platform !== undefined) this.platformValue = platform
+    // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the short constructor overload passes a number for budgetOrMaxJsonDepth, and it returned above.
+    this.budgetValue = budgetOrMaxJsonDepth as RequestBudget | undefined
+    if (platformOrLazyTimeoutMs !== undefined) {
+      // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Only the short constructor overload passes a number for platformOrLazyTimeoutMs, and it returned above.
+      this.platformValue = platformOrLazyTimeoutMs as Platform
+    }
     this.maxBodyBytes = maxBodyBytes!
     this.protoPoisoning = protoPoisoning ?? "reject"
+    this.maxJsonDepth = maxJsonDepth ?? DEFAULT_MAX_JSON_DEPTH
   }
 
   /**
-   * The no-timeout context: `c.signal`/`c.budget` fall back to the never-abort signal and the
-   * unbounded budget, which is exactly what the request would have been handed, so the two slots
-   * are left unwritten instead of initialized. `search` carries the router's already-split query
-   * string when it has one; `undefined` leaves `c.query` to re-scan the URL lazily.
+   * The fast context: `c.signal`/`c.budget` stay unallocated until read (falling back to the
+   * never-abort signal and unbounded budget when `lazyTimeoutMs` is unset, or lazily creating a
+   * bounded controller/budget on demand when `lazyTimeoutMs > 0`). `search` carries the router's
+   * already-split query string when it has one; `undefined` leaves `c.query` to re-scan lazily.
    */
   static native(
     source: RequestSource,
@@ -327,8 +378,17 @@ export class RequestContext implements RawContext {
     maxBodyBytes: number,
     platform?: Platform,
     protoPoisoning?: ProtoPoisoning,
+    maxJsonDepth?: number,
+    lazyTimeoutMs?: number,
   ): RequestContext {
-    const context = new RequestContext(source, params, maxBodyBytes, protoPoisoning)
+    const context = new RequestContext(
+      source,
+      params,
+      maxBodyBytes,
+      protoPoisoning,
+      maxJsonDepth,
+      lazyTimeoutMs,
+    )
     if (search !== undefined) context.searchValue = search
     if (platform !== undefined) context.platformValue = platform
     return context
@@ -360,11 +420,39 @@ export class RequestContext implements RawContext {
     return this.setValue
   }
 
+  private ensureLazyTimeout(): void {
+    if (this.signalValue !== undefined) return
+    const timeoutMs = this.lazyTimeoutMs
+    if (timeoutMs === undefined || timeoutMs <= 0) return
+    const existing = ASYNC_TIMEOUT_STATE.get(this.source)
+    if (existing !== undefined) {
+      this.signalValue = existing.controller.signal
+      this.budgetValue = createRequestBudget({
+        deadline: existing.deadline,
+        signal: existing.controller.signal,
+      })
+      return
+    }
+    const controller = new AbortController()
+    pendingLazyController = controller
+    this.signalValue = controller.signal
+    this.budgetValue = createRequestBudget({
+      deadline: Date.now() + timeoutMs,
+      signal: controller.signal,
+    })
+  }
+
   get signal(): AbortSignal {
+    if (this.signalValue === undefined && this.lazyTimeoutMs !== undefined) {
+      this.ensureLazyTimeout()
+    }
     return this.signalValue ?? getNeverAbortSignal()
   }
 
   get budget(): RequestBudget {
+    if (this.budgetValue === undefined && this.lazyTimeoutMs !== undefined) {
+      this.ensureLazyTimeout()
+    }
     return this.budgetValue ?? getUnboundedRequestBudget()
   }
 
@@ -551,6 +639,7 @@ export class RequestContext implements RawContext {
       this.source,
       this.maxBodyBytes,
       this.protoPoisoning,
+      this.maxJsonDepth,
       maxBytes,
     )
   }

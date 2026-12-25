@@ -28,11 +28,18 @@ import type { FusedWebRunner, RouteEntry } from "../internal/route-execution.ts"
 import { crossSiteFormRefused } from "./body-lane.ts"
 import type { Platform } from "./context.ts"
 import { createStaticResponse, plainStaticResponse } from "./declarative-routes-core.ts"
-import { fetchMatched, fetchMatchedHooked } from "./hot-runner.ts"
-import { type PeerPlatform, PLATFORM_IDLE_TIMEOUT, PLATFORM_REQUEST } from "./request-context.ts"
+import { fetchMatched, fetchMatchedHooked, hasMethodOverrideHeader } from "./hot-runner.ts"
+import {
+  type PeerPlatform,
+  PLATFORM_IDLE_TIMEOUT,
+  PLATFORM_REQUEST,
+  registerAsyncTimeoutState,
+  resetLazyTimeoutController,
+  takeLazyTimeoutController,
+} from "./request-context.ts"
 import { needsResolving, resolveDotSegments } from "./request-target.ts"
 import type { MaybePromise, RequestSource } from "./request-types.ts"
-import { contextlessBareError } from "./route-lanes.ts"
+import { contextlessBareError, withTimeout } from "./route-lanes.ts"
 import type { RunnerHost } from "./runner-host.ts"
 import { type EnvOf, underMountPrefix } from "./runtime-config.ts"
 import type { BunWsData } from "./ws-bun.ts"
@@ -242,7 +249,6 @@ export function buildBunNativeRoutes<Ctx>(
   const routes: BunNativeRoutes = Object.create(null)
   const mayUseFusedNative =
     !hooked &&
-    state.requestTimeoutMs === 0 &&
     (state.onResponseHooks.length === 0 || state.bunNativeResponseHeadersOnly) &&
     state.onResponseFinalizedHooks.length === 0 &&
     // The capacity gate must wrap every request; the fused lane bypasses fetchMatched, so enabling
@@ -424,6 +430,8 @@ export function compileBunNativeHandler<Ctx>(
       ? entry.bodyLimit
       : undefined
   const hasQuerySchema = entry.schema?.query !== undefined
+  const timeoutMs = state.requestTimeoutMs
+  const rejectOverride = state.rejectMethodOverride
   // For a fused GET or HEAD with zero or one route parameter, read the match from Bun and call
   // the plan directly when there's no framing, origin guard, deadline, or response hook to apply.
   if (
@@ -441,8 +449,10 @@ export function compileBunNativeHandler<Ctx>(
     return (request, server) => {
       const params = key === undefined ? EMPTY_PARAMS : (request.params ?? EMPTY_PARAMS)
       if (key !== undefined && unroutedParam(params[key])) return fallback(request, server)
+      if (timeoutMs > 0) resetLazyTimeoutController()
+      let outcome: MaybePromise<Response>
       try {
-        return fused(
+        outcome = fused(
           request,
           params,
           hasQuerySchema ? searchOfNativeRequest(request.url) : undefined,
@@ -452,6 +462,7 @@ export function compileBunNativeHandler<Ctx>(
           true,
         )
       } catch (err) {
+        if (timeoutMs > 0) takeLazyTimeoutController()
         return contextlessBareError(
           state,
           err,
@@ -464,6 +475,17 @@ export function compileBunNativeHandler<Ctx>(
           state.wrapWebResponse,
         )
       }
+      if (timeoutMs > 0) {
+        const lazyCtrl = takeLazyTimeoutController()
+        if (outcome instanceof Promise) {
+          const ctrl = lazyCtrl ?? new AbortController()
+          if (lazyCtrl === undefined) {
+            registerAsyncTimeoutState(request, ctrl, Date.now() + timeoutMs)
+          }
+          return withTimeout(outcome, ctrl, state.webResponseTimeout, timeoutMs)
+        }
+      }
+      return outcome
     }
   }
 
@@ -502,11 +524,17 @@ export function compileBunNativeHandler<Ctx>(
       ? inner
       : (source, params, search, fusedSignal, fusedBudget, platform, nativeContext) => {
           const method = source.method
-          if (method !== "GET" && method !== "HEAD") markTransportCap(source, bodyLimit)
+          if (method !== "GET" && method !== "HEAD")
+            markTransportCap(source, bodyLimit, state.maxJsonDepth)
           return inner(source, params, search, fusedSignal, fusedBudget, platform, nativeContext)
         }
   const nativeResponseHooks = state.onResponseHooks.length > 0 && state.bunNativeResponseHeadersOnly
   const runNative = (request: Request, params: Record<string, string>): MaybePromise<Response> => {
+    if (rejectOverride && hasMethodOverrideHeader(request)) {
+      const refused = state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+      return nativeResponseHooks ? applyOnResponseAndFinalize(state, refused, request) : refused
+    }
+    if (timeoutMs > 0) resetLazyTimeoutController()
     let outcome: MaybePromise<Response>
     try {
       outcome = capped!(
@@ -519,6 +547,7 @@ export function compileBunNativeHandler<Ctx>(
         true,
       )
     } catch (err) {
+      if (timeoutMs > 0) takeLazyTimeoutController()
       // A synchronous render throw, as in runMatchedLanes.
       outcome = contextlessBareError(
         state,
@@ -531,6 +560,16 @@ export function compileBunNativeHandler<Ctx>(
         peer,
         state.wrapWebResponse,
       )
+    }
+    if (timeoutMs > 0) {
+      const lazyCtrl = takeLazyTimeoutController()
+      if (outcome instanceof Promise) {
+        const ctrl = lazyCtrl ?? new AbortController()
+        if (lazyCtrl === undefined) {
+          registerAsyncTimeoutState(request, ctrl, Date.now() + timeoutMs)
+        }
+        outcome = withTimeout(outcome, ctrl, state.webResponseTimeout, timeoutMs)
+      }
     }
     // With no hooks to run, Bun can consume the original Response or Promise directly.
     if (!nativeResponseHooks) return outcome

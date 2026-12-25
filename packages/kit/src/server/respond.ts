@@ -512,13 +512,10 @@ export function fusedRespondNoSet(
     if (tagResponseBody || statics !== undefined) {
       const body: string | undefined = jsonText(result)
       const rendered =
-        body !== undefined &&
-        statics === undefined &&
-        request !== undefined &&
-        typeof tagResponseBody === "object"
+        body !== undefined && request !== undefined && typeof tagResponseBody === "object"
           ? tagResponseBody.renderJson?.(body, 200, request, unstamped, tagResponseBody)
           : undefined
-      if (rendered !== undefined) return rendered
+      if (rendered !== undefined) return withStatics(rendered, statics, request)
       if (body !== undefined)
         return tagged(
           statics === undefined
@@ -534,12 +531,14 @@ export function fusedRespondNoSet(
                 ),
           body,
           tagResponseBody,
+          unstamped,
         )
     }
     return withBody(
       statics === undefined
         ? plainJsonResponse(result)
         : jsonResponse(result, statics.responseJsonInit200()),
+      unstamped,
     )
   }
   return toResponse(result, EMPTY_RESPONSE_CONTROLS, tagResponseBody, statics, request)
@@ -692,10 +691,10 @@ function renderValue(
     const body: string | undefined = jsonText(result)
     if (body !== undefined) {
       const rendered =
-        statics === undefined && request !== undefined && typeof tagResponseBody === "object"
+        request !== undefined && typeof tagResponseBody === "object"
           ? tagResponseBody.renderJson?.(body, status, request, unstamped, tagResponseBody)
           : undefined
-      if (rendered !== undefined) return rendered
+      if (rendered !== undefined) return withStatics(rendered, statics, request)
       const init: ResponseInit =
         status === 200
           ? (statics?.jsonInit200 ?? JSON_INIT_200)

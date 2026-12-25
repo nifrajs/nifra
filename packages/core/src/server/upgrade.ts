@@ -169,6 +169,7 @@ export function resolveWebSocketUpgrade<Ctx>(
       platform,
       state.maxBodyBytes,
       state.protoPoisoning,
+      state.maxJsonDepth,
     )
     // Rendered as the same chain on an HTTP `GET` renders its early results.
     const finalize = (result: unknown, set: CtxSet): WebSocketUpgradeOutcome => {

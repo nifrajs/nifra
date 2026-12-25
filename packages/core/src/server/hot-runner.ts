@@ -58,7 +58,12 @@ import {
 import { mergeContext } from "./merge-context.ts"
 import type { FetchMount, MatchedRoute } from "./mount-types.ts"
 import { canUseNodeRequestHooks, runWithNodeRequest, takeResponseRequest } from "./node-request.ts"
-import { RequestContext } from "./request-context.ts"
+import {
+  RequestContext,
+  registerAsyncTimeoutState,
+  resetLazyTimeoutController,
+  takeLazyTimeoutController,
+} from "./request-context.ts"
 import type {
   CtxSet,
   MaybePromise,
@@ -451,7 +456,16 @@ export function fusedContext<Ctx>(
   nativeContext = false,
 ): RequestContext {
   return nativeContext
-    ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
+    ? RequestContext.native(
+        source,
+        params,
+        search,
+        maxBodyBytes,
+        platform,
+        state.protoPoisoning,
+        state.maxJsonDepth,
+        state.requestTimeoutMs > 0 ? state.requestTimeoutMs : undefined,
+      )
     : new RequestContext(
         source,
         params,
@@ -461,6 +475,7 @@ export function fusedContext<Ctx>(
         platform,
         maxBodyBytes,
         state.protoPoisoning,
+        state.maxJsonDepth,
       )
 }
 
@@ -688,7 +703,7 @@ export function buildFusedBodyRunner<Ctx>(
       return framed.json().then((parsed) => {
         let value: unknown
         try {
-          value = guardParsedValue(parsed, state.protoPoisoning)
+          value = guardParsedValue(parsed, state.protoPoisoning, state.maxJsonDepth)
         } catch {
           return invalid()
         }
@@ -704,6 +719,7 @@ export function buildFusedBodyRunner<Ctx>(
       (err) => logError(err, ctx, finalize, wrapResponse),
       bodySchema,
       state.formOrigins,
+      state.maxJsonDepth,
     )
   }
 
@@ -719,7 +735,16 @@ export function buildFusedBodyRunner<Ctx>(
     wrapResponse,
   ) => {
     const ctx = nativeContext
-      ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
+      ? RequestContext.native(
+          source,
+          params,
+          search,
+          maxBodyBytes,
+          platform,
+          state.protoPoisoning,
+          state.maxJsonDepth,
+          state.requestTimeoutMs > 0 ? state.requestTimeoutMs : undefined,
+        )
       : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
     if (paramsSchema === undefined) return readBody(source, ctx, finalize, wrapResponse)
     let validation: StandardResult<unknown> | Promise<StandardResult<unknown>>
@@ -1456,9 +1481,23 @@ export function buildFusedLifecycleRunner<Ctx>(
       (err) => fusedFail(state, err, ctx, route, finalize, wrapResponse),
       bodySchema,
       state.formOrigins,
+      state.maxJsonDepth,
     )
 
   return start(beforeBodyStages, readBody)
+}
+
+/** True when the request carries a method-override header that could smuggle a different verb
+ * past proxies or middleware when `methodOverride()` is not explicitly installed. */
+export function hasMethodOverrideHeader(source: RequestSource): boolean {
+  // Returning before any header read spares GET/HEAD the runtime's `Headers` materialization.
+  const { method } = source
+  if (method === "GET" || method === "HEAD") return false
+  return (
+    headerOf(source, "x-http-method-override") !== null ||
+    headerOf(source, "x-method-override") !== null ||
+    headerOf(source, "x-http-method") !== null
+  )
 }
 
 /** Run a route that has already been matched by the runtime or Nifra's portable router. */
@@ -1485,7 +1524,8 @@ export function runMatched<Ctx, T>(
       (entry.schema?.body === undefined || entry.program.authBeforeValidation)
     ) {
       const method = source.method
-      if (method !== "GET" && method !== "HEAD") markTransportCap(source, entry.bodyLimit)
+      if (method !== "GET" && method !== "HEAD")
+        markTransportCap(source, entry.bodyLimit, state.maxJsonDepth)
     }
     if (entry.idempotent !== undefined && state.idempotencyRuntime !== undefined) {
       return state.idempotencyRuntime
@@ -1512,7 +1552,17 @@ export function runMatched<Ctx, T>(
   let inherited = false
   let signal = getNeverAbortSignal()
   let budget = getUnboundedRequestBudget()
-  if (hookDeadline !== undefined || state.requestTimeoutMs !== 0 || state.acceptInboundDeadlines) {
+  let lazyTimeoutMs = 0
+  if (hookDeadline === undefined && !state.acceptInboundDeadlines) {
+    // Zero-allocation fast path: sync routes never allocate AbortController, RequestBudget, or a
+    // timer. If a handler reads c.signal/c.budget synchronously, RequestContext lazily creates the
+    // controller; if the handler returns a Promise, we arm the timeout below.
+    lazyTimeoutMs = state.requestTimeoutMs
+  } else if (
+    hookDeadline !== undefined ||
+    state.requestTimeoutMs !== 0 ||
+    state.acceptInboundDeadlines
+  ) {
     const sampledAt = hookDeadline === undefined ? 0 : Date.now()
     const localTimeoutMs =
       hookDeadline === undefined ? state.requestTimeoutMs : hookDeadline.at - sampledAt
@@ -1550,6 +1600,7 @@ export function runMatched<Ctx, T>(
   }
   const plan = entry.execution
   const nativeContext = controller === undefined
+  if (lazyTimeoutMs > 0) resetLazyTimeoutController()
   let outcome: MaybePromise<T>
   try {
     outcome =
@@ -1590,6 +1641,7 @@ export function runMatched<Ctx, T>(
               wrapResponse,
             )
   } catch (err) {
+    if (lazyTimeoutMs > 0) takeLazyTimeoutController()
     // A lane's synchronous render throw (a BigInt, a header value with a line break): the lanes
     // guard only their async continuations, since a `try` around a fused render slows it.
     return contextlessBareError(
@@ -1603,6 +1655,17 @@ export function runMatched<Ctx, T>(
       platform,
       wrapResponse,
     )
+  }
+  if (lazyTimeoutMs > 0) {
+    const lazyController = takeLazyTimeoutController()
+    if (outcome instanceof Promise) {
+      const activeController = lazyController ?? new AbortController()
+      if (lazyController === undefined) {
+        registerAsyncTimeoutState(source, activeController, Date.now() + lazyTimeoutMs)
+      }
+      return withTimeout(outcome, activeController, onTimeout, lazyTimeoutMs)
+    }
+    return outcome
   }
   if (controller !== undefined && outcome instanceof Promise) {
     const timedOut = inherited
@@ -1992,6 +2055,9 @@ export function fetchSource<Ctx>(
     state.onResponseHooks.length === 0 &&
     state.onResponseFinalizedHooks.length === 0
   ) {
+    if (state.rejectMethodOverride && hasMethodOverrideHeader(source)) {
+      return state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+    }
     return routeAndRun(
       state,
       source,
@@ -2043,18 +2109,21 @@ export function fetchMatched<Ctx>(
       fetchMatched(state, source, entry, params, platform, true),
     )
   }
-  const outcome = runMatched(
-    state,
-    source,
-    platform,
-    entry,
-    params,
-    undefined,
-    state.finalizeResponse,
-    state.wrapWebResponse,
-    state.webResponseTimeout,
-    true,
-  )
+  const outcome =
+    state.rejectMethodOverride && hasMethodOverrideHeader(source)
+      ? state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+      : runMatched(
+          state,
+          source,
+          platform,
+          entry,
+          params,
+          undefined,
+          state.finalizeResponse,
+          state.wrapWebResponse,
+          state.webResponseTimeout,
+          true,
+        )
   if (state.onResponseHooks.length === 0 && state.onResponseFinalizedHooks.length === 0) {
     return outcome
   }
@@ -2087,16 +2156,19 @@ export function fetchMatchedHookedInner<Ctx>(
   params: Record<string, string>,
   platform: Platform<EnvOf<Ctx>>,
 ): MaybePromise<Response> {
-  const outcome = runWithOnRequest<Ctx, Response>(
-    state,
-    source,
-    trustedPlatform(state, source, platform),
-    state.finalizeResponse,
-    state.wrapWebResponse,
-    state.webResponseTimeout,
-    true,
-    { entry, params },
-  )
+  const outcome =
+    state.rejectMethodOverride && hasMethodOverrideHeader(source)
+      ? state.wrapWebResponse(plainError(400, "method_override_not_allowed"))
+      : runWithOnRequest<Ctx, Response>(
+          state,
+          source,
+          trustedPlatform(state, source, platform),
+          state.finalizeResponse,
+          state.wrapWebResponse,
+          state.webResponseTimeout,
+          true,
+          { entry, params },
+        )
   return finishWebRequest(state, source, outcome)
 }
 
@@ -2124,6 +2196,9 @@ export function dispatch<Ctx, T>(
   onTimeout: () => T,
   webFast: boolean,
 ): MaybePromise<T> {
+  if (state.rejectMethodOverride && hasMethodOverrideHeader(source)) {
+    return wrapResponse(plainError(400, "method_override_not_allowed"))
+  }
   // Resolve the trust declaration into the platform's `clientIp` ONCE, here at the shared funnel, so
   // `c.clientIp` (and every hook/derive downstream) sees the derived caller. No config ⇒ the raw
   // socket peer the adapter supplied passes through untouched (a one-property no-op on the hot path).
@@ -2197,7 +2272,16 @@ function buildDecoratedContext<Ctx>(
   applyDeco: ((ctx: RawContext) => void) | undefined,
 ): RequestContext {
   const ctx = nativeContext
-    ? RequestContext.native(source, params, search, maxBodyBytes, platform, state.protoPoisoning)
+    ? RequestContext.native(
+        source,
+        params,
+        search,
+        maxBodyBytes,
+        platform,
+        state.protoPoisoning,
+        state.maxJsonDepth,
+        state.requestTimeoutMs > 0 ? state.requestTimeoutMs : undefined,
+      )
     : fusedContext(state, source, params, search, signal, budget, platform, maxBodyBytes)
   if (applyDeco !== undefined) applyDeco(ctx)
   return ctx

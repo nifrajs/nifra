@@ -61,6 +61,8 @@ export interface RunnerHost<Ctx> {
     | undefined
   readonly maxBodyBytes: number
   readonly protoPoisoning: "reject" | "strip" | "ignore"
+  readonly maxJsonDepth: number
+  readonly rejectMethodOverride: boolean
   readonly formOrigins: FormOrigins | undefined
   readonly validateHost: boolean
   readonly normalizeTarget: boolean

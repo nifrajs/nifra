@@ -263,6 +263,7 @@ export interface ServerView {
   sealed: boolean
   readonly validateHost: boolean
   readonly normalizeTarget: boolean
+  readonly rejectMethodOverride: boolean
   readonly requestTimeoutMs: number
   readonly acceptInboundDeadlines: boolean
   readonly capacityGate: unknown
@@ -306,6 +307,7 @@ export function transportMayAnswer(server: ServerView): boolean {
   return (
     !server.validateHost &&
     !server.normalizeTarget &&
+    !server.rejectMethodOverride &&
     server.requestTimeoutMs === 0 &&
     !server.acceptInboundDeadlines &&
     server.capacityGate === undefined &&
