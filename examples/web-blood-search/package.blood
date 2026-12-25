@@ -1,0 +1,8 @@
+Package {
+    name: "nifra-blood-search"
+    version: "0.1.0"
+    src: "src"
+    entry: "search.nifra_init_props"
+    caps: []
+    ffi: Ffi { symbols: ["nifra_*", "on_evt", "on_str_evt"], common: Link { ld_flags: ["--allow-undefined"] } }
+}

@@ -43,7 +43,11 @@ What a Blood module built with `--target wasm32-unknown-unknown --emit cdylib` e
 
 Blood has no mutable globals, so an island keeps its state in what it binds, such as handler ids.
 
-Input and change events call `on_str_evt(event, handler, len) -> i32` after the value is copied to the address `scratch_ptr(len)` returned, so a guest needs both and a buffer it can find again. A Blood island cannot, and the loader throws on such an event.
+Input and change events call `on_str_evt`. A guest that exports `scratch_ptr(len)` gets the value in that buffer and is called with `(event, handler, len)`. Any other, such as Blood, is called with `(event, handler, ptr, len)`, which in Blood is `on_str_evt(event: u32, handler: u32, value: [u8]) -> i32`.
+
+Blood has no mutable globals, so the loader keeps state for it: `env.nifra_save(ptr, len)` stores up to `maxPropsBytes`, and `env.nifra_load(ptr, len)` returns the stored length, writing it only when it fits. Each island has its own.
+
+[`examples/web-blood-search`](https://github.com/nifrajs/nifra/tree/main/examples/web-blood-search) filters a list and checks a form with both. The DOM encoder ships as `@nifrajs/web-blood/nifra_ui.blood`; a build script copies it into the island's `src/`.
 
 ## Server handlers
 

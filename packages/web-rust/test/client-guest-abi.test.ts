@@ -110,3 +110,71 @@ describe("guests that import from env and export their allocator", () => {
     expect(calls).toEqual([])
   })
 })
+
+describe("guests with no buffer or state of their own", () => {
+  type Dom = {
+    nifra_save(ptr: number, len: number): void
+    nifra_load(ptr: number, len: number): number
+  }
+
+  test("state saved by the guest is read back, and only into room for all of it", async () => {
+    const memory = new WebAssembly.Memory({ initial: 1 })
+    const env = testCast<Dom>((await load({ memory }, undefined)).env)
+    const bytes = new Uint8Array(memory.buffer)
+    bytes.set([1, 2, 3], 8)
+    env.nifra_save(8, 3)
+    bytes.fill(0)
+    expect(env.nifra_load(100, 2)).toBe(3)
+    expect([...bytes.subarray(100, 103)]).toEqual([0, 0, 0])
+    expect(env.nifra_load(100, 3)).toBe(3)
+    expect([...bytes.subarray(100, 103)]).toEqual([1, 2, 3])
+    expect(() => env.nifra_save(65_535, 4)).toThrow("out of bounds")
+    expect(() => env.nifra_save(0, 1_000_000)).toThrow("exceeds maxPropsBytes")
+  })
+})
+
+describe("string events", () => {
+  /** Binds `input` on the root, types into it, and returns what `on_str_evt` was called with. */
+  async function typed(exports: Record<string, unknown>): Promise<unknown[]> {
+    const memory = new WebAssembly.Memory({ initial: 1 })
+    let listener: ((event: unknown) => void) | undefined
+    const input = testCast<Element>({
+      value: "hi",
+      addEventListener: (_: string, fn: typeof listener) => {
+        listener = fn
+      },
+      removeEventListener() {},
+    })
+    let seen: unknown[] = []
+    let imports: WebAssembly.Imports = {}
+    spies.push(
+      spyOn(WebAssembly, "compile").mockResolvedValue(testCast<WebAssembly.Module>({})),
+      spyOn(WebAssembly, "instantiate").mockImplementation(
+        testCast<typeof WebAssembly.instantiate>((_: unknown, given: WebAssembly.Imports) => {
+          imports = given
+          const on_str_evt = (...args: number[]) => {
+            seen = args
+            return 0
+          }
+          return Promise.resolve({ exports: { memory, on_str_evt, ...exports } })
+        }),
+      ),
+    )
+    await loadWasmBridge(input, new ArrayBuffer(0), {
+      doc: testCast({ createElement: () => ({}) }),
+    })
+    // Node 1 is the root; bind `input` (1) to handler 7.
+    new Uint32Array(memory.buffer).set([(1 << 5) | 22, (1 << 24) | 7])
+    testCast<(...args: number[]) => void>(imports.env?.nifra_flush)(0, 2, 0, 0)
+    listener?.({ target: input })
+    return seen
+  }
+
+  test("a guest with a scratch buffer is told the length", async () => {
+    expect(await typed({ scratch_ptr: () => 64 })).toEqual([1, 7, 2])
+  })
+
+  test("a guest without one is also told where the value is", async () => {
+    expect(await typed({ blood_alloc: () => 128, blood_free: () => {} })).toEqual([1, 7, 128, 2])
+  })
+})
