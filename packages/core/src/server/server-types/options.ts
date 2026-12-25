@@ -41,8 +41,9 @@ export interface ServerOptions {
    * which runs no code. A handler that forwards a request's headers upstream by hand has to drop
    * these three itself (`@nifrajs/proxy` does).
    *
-   * Default `true`. Installing `methodOverride()` on the server that serves turns it off (installing
-   * it only inside a `group()` does not), as does `false`.
+   * Default `true`. Installing `methodOverride()` on the server that serves, or on a server with no
+   * routes that it `merge()`s, turns it off, as does `false`. Installing it only inside a `group()`
+   * or a merged server with routes does not.
    */
   readonly rejectMethodOverride?: boolean
   /**

@@ -2185,6 +2185,9 @@ export class Server<R extends Registry = EmptyRegistry, Ctx = EmptyContext, Hook
         : scoped && source.onRequestHooks.length > 0
           ? servedBy(sourceRoutes)
           : undefined
+    // Unscoped hooks are app-wide, so a methodOverride() among them turns the check off here too.
+    if (!scoped && source.options.rejectMethodOverride !== false)
+      this.rejectMethodOverride &&= source.rejectMethodOverride
     this.onRequestHooks.push(...scopeHooks(source.onRequestHooks, inScope, 0))
     this.onNodeRequestHooks.push(...scopeHooks(source.onNodeRequestHooks, inScope, 0))
     this.nodeRequestHooksComplete &&= source.nodeRequestHooksComplete

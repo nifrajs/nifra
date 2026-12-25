@@ -1480,10 +1480,17 @@ export function hasMethodOverrideHeader(source: RequestSource): boolean {
  * mount can touch is exempt: it runs no code, so the transport may answer it without reading one. */
 export function refusesOverride<Ctx>(state: RunnerHost<Ctx>, source: RequestSource): boolean {
   if (!state.rejectMethodOverride || !hasMethodOverrideHeader(source)) return false
-  if (state.onRequestHooks.length > 0) return true
+  if (
+    state.onRequestHooks.length > 0 ||
+    state.onResponseHooks.length > 0 ||
+    state.onResponseFinalizedHooks.length > 0
+  )
+    return true
   const { method } = source
   const pathname = source.urlParts?.pathname ?? urlPartsOf(source.url).pathname
-  const route = state.catalog.entries().find((r) => r.method === method && r.path === pathname)
+  const route = state.catalog
+    .entries()
+    .find((r) => r.method === method && r.pattern.pattern === pathname)
   return (
     route === undefined ||
     plainStaticResponse(route) === undefined ||

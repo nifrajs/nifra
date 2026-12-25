@@ -90,6 +90,19 @@ describe("rejectMethodOverride (default true)", () => {
     }
   })
 
+  test("finds a fixed reply registered under a non-ASCII path", async () => {
+    const app = server().post("/caf\u00e9", staticResponse())
+    const running = app.listen(0, { hostname: "127.0.0.1" })
+    try {
+      const url = `http://127.0.0.1:${running.port}/caf%C3%A9`
+      expect((await fetch(url, override("POST"))).status).toBe(200)
+      const direct = new Request("http://t/caf%C3%A9", override("POST"))
+      expect((await app.fetch(direct)).status).toBe(200)
+    } finally {
+      await app.stop({ drainMs: 0 })
+    }
+  })
+
   test("refuses it on a fixed reply that a hook or a mount can touch", async () => {
     const hooked = server()
       .onRequest(() => {})
@@ -100,7 +113,13 @@ describe("rejectMethodOverride (default true)", () => {
     const mounted = server()
       .post("/empty", staticResponse())
       .mount({ path: "/empty", app: { fetch: () => new Response("mount") } })
-    for (const app of [hooked, derived, mounted]) {
+    const observed = server()
+      .onResponse((res) => res)
+      .post("/empty", staticResponse())
+    const finalized = server()
+      .post("/empty", staticResponse())
+      .onResponseFinalized(() => {})
+    for (const app of [hooked, derived, mounted, observed, finalized]) {
       const running = app.listen(0, { hostname: "127.0.0.1" })
       try {
         const url = `http://127.0.0.1:${running.port}/empty`
@@ -127,6 +146,26 @@ describe("rejectMethodOverride (default true)", () => {
     expect(select("POST", {})).toBeDefined()
     expect(select("GET", sent)).toBeDefined()
     expect(select("POST", sent)).toBeUndefined()
+  })
+
+  test("follows methodOverride() through a merge only where its hook is app-wide", async () => {
+    const post = () => new Request("http://t/items", override("POST"))
+    const parent = () => server().delete("/items", () => ({ deleted: true }))
+
+    const bundle = server().use(methodOverride())
+    for (const source of [bundle, server().merge(bundle)]) {
+      const res = await parent().merge(source).fetch(post())
+      expect(await res.json()).toEqual({ deleted: true })
+    }
+
+    // With routes of its own, the merged hook sees only those, so the parent keeps refusing.
+    const routed = server()
+      .use(methodOverride())
+      .get("/other", () => "ok")
+    expect((await parent().merge(routed).fetch(post())).status).toBe(400)
+    // An opt-out by option is the merged server's own setting.
+    const optedOut = server({ rejectMethodOverride: false })
+    expect((await parent().merge(optedOut).fetch(post())).status).toBe(400)
   })
 
   test("is off when methodOverride() is installed, in a group too, or when opted out", async () => {
