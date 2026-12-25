@@ -23,14 +23,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Server and load generator share every CPU, the harness default.
-          - layout: shared
-            server_cpus: ""
-            load_cpus: ""
-          # Disjoint CPUs, so the server is the bottleneck and CPU per request decides.
-          - layout: pinned
+          # The harness pins server and load generator to disjoint CPUs (its .env: 4 and 12 of 16).
+          # one: one server CPU against three load CPUs, the same 1:3 ratio, so the server is the
+          # bottleneck. two: two and two, which shows how each server scales across CPUs.
+          - layout: one
             server_cpus: "0"
-            load_cpus: "1,2,3"
+            load_cpus: "1-3"
+          - layout: two
+            server_cpus: "0,1"
+            load_cpus: "2,3"
     env:
       ROUNDS: ${{ inputs.rounds || '5' }}
       CONCURRENCIES: "64,256,512"
@@ -73,7 +74,7 @@ jobs:
           LOAD: ${{ matrix.load_cpus }}
         run: |
           set -euo pipefail
-          if [ -n "$SERVER" ]; then export SERVER_CPUS="$SERVER" LOAD_CPUS="$LOAD"; fi
+          export SERVER_CPUS="$SERVER" LOAD_CPUS="$LOAD"
           bundle exec rake config
           read -r -a frameworks <<< "$FRAMEWORKS"
           count=${#frameworks[@]}
