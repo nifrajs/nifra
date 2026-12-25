@@ -125,13 +125,19 @@ describe("createProxy()", () => {
     const proxy = createProxy({ upstream: ORIGIN })
     respond = () => new Response("ok")
     const names = ["x-http-method-override", "x-method-override", "x-http-method"]
+    // Assigned through a call: assigning inline narrows `seen` to `never` for the reads below.
+    const forget = () => {
+      seen = undefined
+    }
     for (const method of ["GET", "POST"]) {
-      await proxy(
+      forget()
+      const res = await proxy(
         new Request("http://edge.test/x", {
           method,
           headers: Object.fromEntries(names.map((name) => [name, "DELETE"])),
         }),
       )
+      expect(res.status).toBe(200)
       expect(seen?.method).toBe(method)
       for (const name of names) expect(seen?.headers[name], name).toBeUndefined()
     }

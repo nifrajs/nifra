@@ -1468,10 +1468,11 @@ export function hasMethodOverrideHeader(source: RequestSource): boolean {
   // Returning before any header read spares GET/HEAD the runtime's `Headers` materialization.
   const { method } = source
   if (method === "GET" || method === "HEAD") return false
-  return (
-    headerOf(source, "x-http-method-override") !== null ||
-    headerOf(source, "x-method-override") !== null ||
-    headerOf(source, "x-http-method") !== null
+  // An empty value names no method, and uWS cannot tell it from an absent header.
+  return Boolean(
+    headerOf(source, "x-http-method-override") ||
+      headerOf(source, "x-method-override") ||
+      headerOf(source, "x-http-method"),
   )
 }
 

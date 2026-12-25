@@ -36,6 +36,22 @@ describe("rejectMethodOverride (default true)", () => {
     }
   })
 
+  test("lets an empty override header through", async () => {
+    const app = server()
+      .use(nodeDirect())
+      .post("/items", () => ({ ok: true }))
+    const init: RequestInit = { method: "POST", headers: { "x-method-override": "" } }
+    const running = app.listen(0, { hostname: "127.0.0.1" })
+    try {
+      expect((await app.fetch(new Request("http://t/items", init))).status).toBe(200)
+      expect((await fetch(`http://127.0.0.1:${running.port}/items`, init)).status).toBe(200)
+      const outcome = await app.resolveNode(new Request("http://t/items", init))
+      expect(outcome.kind === "response" ? outcome.response.status : outcome.status).toBe(200)
+    } finally {
+      await app.stop({ drainMs: 0 })
+    }
+  })
+
   test("serves GET and HEAD that carry an override header", async () => {
     // Both Bun native lanes: the direct one (at most one param) and the general one.
     const app = server()

@@ -33,13 +33,16 @@ export interface ServerOptions {
   readonly protoPoisoning?: "reject" | "strip" | "ignore"
   /**
    * Actively reject inbound HTTP method-override headers (`x-http-method-override`,
-   * `x-method-override`, `x-http-method`) with `400 method_override_not_allowed` so a reverse proxy
-   * or downstream middleware cannot be tricked into tunneling a mutation through another method.
-   * A `staticResponse()` route that no hook or mount can touch is not
-   * checked: it runs no code. `GET` and `HEAD` are not checked either: a handler that forwards their headers upstream by hand has to
-   * drop these three itself (`@nifrajs/proxy` does). Default `true`;
-   * automatically disabled when `.use(methodOverride(...))` is installed, or set
-   * `false` to opt out.
+   * `x-method-override`, `x-http-method`) that carry a value, with `400 method_override_not_allowed`,
+   * so a reverse proxy or downstream middleware cannot be tricked into tunneling a mutation through
+   * another method. An empty value names no method and passes.
+   *
+   * Not checked: `GET` and `HEAD`, and a `staticResponse()` route that no hook or mount can touch,
+   * which runs no code. A handler that forwards a request's headers upstream by hand has to drop
+   * these three itself (`@nifrajs/proxy` does).
+   *
+   * Default `true`. Installing `methodOverride()` on the server that serves turns it off (installing
+   * it only inside a `group()` does not), as does `false`.
    */
   readonly rejectMethodOverride?: boolean
   /**
