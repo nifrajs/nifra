@@ -1,14 +1,14 @@
 name: Engine compare
 
-# x86 profile of nifra (addon built from main, with symbols), morojs-engine and apex on the two
-# routes the web-frameworks benchmark ranks, with one server CPU.
+# x86 A/B on the two routes the web-frameworks benchmark ranks, with one server CPU: nifra on the
+# addon from main, from the branch, and from the branch built with PGO, plus morojs-engine and apex.
 on:
   workflow_dispatch:
     inputs:
       rounds:
         description: Rotations per route
         type: number
-        default: 5
+        default: 10
 
 permissions:
   contents: read
@@ -17,9 +17,9 @@ jobs:
   profile:
     name: static route profile
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
-      ROUNDS: ${{ inputs.rounds || '5' }}
+      ROUNDS: ${{ inputs.rounds || '10' }}
       UPSTREAM: https://raw.githubusercontent.com/the-benchmarker/web-frameworks/26106b6537a5e64e56221a2b8a62b327e6bfd0fc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -30,6 +30,12 @@ jobs:
         with:
           ref: main
           path: addon-src
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: perf/engine-single-pass-head
+          path: addon-branch
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -70,20 +76,29 @@ jobs:
           gcc -std=gnu11 -O3 -flto -g -D_GNU_SOURCE -pthread -Iapps/apex/apex/include \
             -o apps/apex/simple apps/apex/server.c apps/apex/apex/libapex.a -pthread
 
-      - name: Build the addon with symbols
+      - name: Build the addons with symbols
         env:
           CARGO_PROFILE_RELEASE_STRIP: none
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: |
-          dir=addon-src/native/nifra-engine
-          cargo build --release --locked -p nifra-napi --manifest-path "$dir/Cargo.toml"
-          cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_napi.node"
+          set -euo pipefail
+          for name in main:addon-src branch:addon-branch; do
+            dir="${name#*:}/native/nifra-engine"
+            cargo build --release --locked -p nifra-napi --manifest-path "$dir/Cargo.toml"
+            cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_${name%:*}.node"
+          done
+          rustup component add llvm-tools-preview
+          # Trained on the two measured routes, so this is the most PGO can give here. The target CPU
+          # stays baseline x86-64, so the row differs from `branch` by the profile alone.
+          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" TARGET_CPU=x86-64 \
+            addon-branch/native/nifra-engine/scripts/build-pgo.sh "bash $GITHUB_WORKSPACE/bench/profiling/pgo-workload.sh"
+          cp addon-branch/native/nifra-engine/target/pgo/nifra_napi.node "$RUNNER_TEMP/nifra_pgo.node"
 
       - name: Runner identity
         run: |
           mkdir -p bench-out
           {
-            printf 'run_id=%s\naddon=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)"
+            printf 'run_id=%s\nmain=%s\nbranch=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)" "$(git -C addon-branch rev-parse HEAD)"
             date -u +%FT%TZ
             node --version
             rustc --version
@@ -96,7 +111,8 @@ jobs:
 
       - name: Profile
         run: |
-          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON="$RUNNER_TEMP/nifra_napi.node" \
+          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_BRANCH="$RUNNER_TEMP/nifra_branch.node" \
+            ADDON_PGO="$RUNNER_TEMP/nifra_pgo.node" \
             node bench/profiling/static-profile.mjs
 
       - name: Summary

@@ -9,13 +9,18 @@ import { setTimeout as sleep } from "node:timers/promises"
 const APPS = resolve(process.env.APPS)
 const LOAD = resolve(process.env.LOAD)
 const OUT = resolve(process.env.OUT ?? "bench-out")
-const ADDON = resolve(process.env.ADDON)
 const ROUNDS = Number(process.env.ROUNDS ?? 5)
 const DURATION = 10
+const nifra = (addon) => ({
+  app: "nifra", cmd: ["node", "cluster.mjs"],
+  env: { NIFRA_RUST_ENGINE_PATH: resolve(addon), NODE_APP: "app.mjs" },
+})
 const SERVERS = {
-  nifra: { cmd: ["node", "cluster.mjs"], env: { NIFRA_RUST_ENGINE_PATH: ADDON, NODE_APP: "app.mjs" } },
-  moro: { cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
-  apex: { cmd: ["./simple"], env: {} },
+  main: nifra(process.env.ADDON_MAIN),
+  branch: nifra(process.env.ADDON_BRANCH),
+  pgo: nifra(process.env.ADDON_PGO),
+  moro: { app: "moro", cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
+  apex: { app: "apex", cmd: ["./simple"], env: {} },
 }
 const ROUTES = [
   { name: "GET /", slug: "root", path: "/", script: "default.lua" },
@@ -52,14 +57,14 @@ const alive = (pid) =>
   existsSync(`/proc/${pid}`) && !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"))
 
 async function withServer(target, extra, body) {
-  const { cmd, env } = SERVERS[target]
+  const { app, cmd, env } = SERVERS[target]
   const argv =
     target === "apex"
       ? ["sudo", "unshare", "-m", "sh", "-c",
           `mount --bind ${join(OUT, "online")} /sys/devices/system/cpu/online && exec taskset -c 0 ./simple`]
       : ["taskset", "-c", "0", ...cmd]
   const child = spawn(argv[0], argv.slice(1), {
-    cwd: join(APPS, target),
+    cwd: join(APPS, app),
     env: { ...process.env, NODE_ENV: "production", ...env, ...extra },
     stdio: ["ignore", "inherit", "inherit"],
   })
@@ -208,6 +213,20 @@ for (const route of ROUTES) {
   }
 }
 writeFileSync(join(OUT, "breakdown.json"), JSON.stringify(breakdown, null, 1))
+lines.push("", "CPU per request against another target, paired by round: median ratio (rounds lower / rounds).", "",
+  "| route | branch / main | pgo / main | pgo / branch | branch / moro | pgo / moro | pgo / apex |",
+  "|---|---|---|---|---|---|---|")
+for (const route of ROUTES) {
+  const cell = (a, b) => {
+    const at = (target, round) =>
+      samples.find((s) => s.target === target && s.route === route.name && s.round === round).cpu
+    const ratios = Array.from({ length: ROUNDS }, (_, r) => at(a, r) / at(b, r))
+    return `${median(ratios).toFixed(3)} (${ratios.filter((x) => x < 1).length}/${ratios.length})`
+  }
+  lines.push(
+    `| ${route.name} | ${cell("branch", "main")} | ${cell("pgo", "main")} | ${cell("pgo", "branch")} | ${cell("branch", "moro")} | ${cell("pgo", "moro")} | ${cell("pgo", "apex")} |`,
+  )
+}
 for (const route of ROUTES) {
   const rows = breakdown.filter((b) => b.route === route.name)
   const keys = [...new Set(rows.flatMap((r) => Object.keys(r.sums)))].filter((k) => k !== "idle")
