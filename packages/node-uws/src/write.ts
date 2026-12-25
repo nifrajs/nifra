@@ -279,8 +279,8 @@ function writeResponse(
 }
 
 /**
- * A streamed body. A body that ends within its first two chunks goes out as one buffered write; a
- * longer one is chunked, or - when the response declares its length - sent with `tryEnd` so uWS
+ * A streamed body. A body that ends within its first two chunks, the second ready without waiting,
+ * goes out as one buffered write; any other is chunked, or - when the response declares its length - sent with `tryEnd` so uWS
  * frames it by `Content-Length`. Both wait on `onWritable` when the socket backs up.
  */
 async function pump(
@@ -300,11 +300,26 @@ async function pump(
   const declared = declaredLength(headers)
   const pending: Uint8Array[] = []
   let finished = false
+  // A second read still pending after a turn is not waited for: a route that sent its first event
+  // and then waits on something external must not hold that event back.
+  let carried: ReturnType<typeof reader.read> | undefined
   for (let i = 0; i < 2 && !finished; i++) {
-    const next = await reader.read()
+    const read = reader.read()
+    let next: Awaited<typeof read> | undefined
+    if (pending.length === 0) next = await read
+    else {
+      next = await Promise.race([read, new Promise<undefined>((r) => setImmediate(r))])
+      if (next === undefined) carried = read
+    }
     if (source.aborted) return
+    if (next === undefined) break
     if (next.done) finished = true
     else if (next.value.byteLength > 0) pending.push(next.value)
+  }
+  const readNext = (): ReturnType<typeof reader.read> => {
+    const read = carried ?? reader.read()
+    carried = undefined
+    return read
   }
   if (finished) {
     const [first] = pending
@@ -335,7 +350,7 @@ async function pump(
         await writable
       }
       if (source.aborted) return
-      const next = await reader.read()
+      const next = await readNext()
       if (source.aborted) return
       if (next.done) break
       if (next.value.byteLength === 0) continue
@@ -373,7 +388,7 @@ async function pump(
     let chunk = pending[nextBuffered]
     if (chunk !== undefined) nextBuffered++
     else {
-      const next = await reader.read()
+      const next = await readNext()
       if (source.aborted) return
       if (next.done) break
       chunk = next.value
