@@ -557,3 +557,30 @@ test("an undefined c.set value leaves the declared header in place", async () =>
   expect(response.headers.get("x-frame-options")).toBe("DENY")
   expect(response.headers.get("x-own")).toBe("1")
 })
+
+test("a body hook over c.set and declared headers sees the text and keeps all of them", async () => {
+  const seen: unknown[] = []
+  const app = server()
+    .responseHeaders(DECLARED)
+    .use(responseObserver())
+    .onResponseBody((body, headers) => {
+      seen.push(body)
+      headers.set("x-seen", "1")
+      return undefined
+    })
+    .get("/own", (c) => {
+      c.set.headers["X-Frame-Options"] = "SAMEORIGIN"
+      c.set.headers["x-own"] = "1"
+      return { ok: true }
+    })
+  const response = await app.fetch(new Request("http://localhost/own"))
+  expect(seen).toEqual(['{"ok":true}'])
+  expect(await response.text()).toBe('{"ok":true}')
+  expect(Object.fromEntries(response.headers)).toEqual({
+    ...DECLARED,
+    "content-type": "application/json;charset=utf-8",
+    "x-frame-options": "SAMEORIGIN",
+    "x-own": "1",
+    "x-seen": "1",
+  })
+})

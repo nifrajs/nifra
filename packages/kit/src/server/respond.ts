@@ -664,18 +664,23 @@ function renderValue(
     statics !== undefined &&
     own !== undefined &&
     !(own instanceof Headers) &&
-    !tagResponseBody &&
     typeof result === "object" &&
     result !== null &&
     !isBodylessStatus(status)
   ) {
-    const defaults = statics.responseJsonInit200().headers!
-    const response = jsonResponse(result, { status, headers: defaults })
+    // A body hook needs the text, so build from it; otherwise the runtime serializes.
+    const body = tagResponseBody ? jsonText(result) : undefined
+    const response =
+      body === undefined
+        ? jsonResponse(result, { status, headers: statics.responseJsonInit200().headers! })
+        : new Response(body, { status, headers: statics.jsonHeaders })
     for (const name of Object.keys(own)) {
       // `undefined` leaves the default in place, as merging the two records does.
       if (own[name] !== undefined) response.headers.set(name, own[name])
     }
-    return withBody(response, unstamped)
+    return body === undefined
+      ? withBody(response, unstamped)
+      : tagged(response, body, tagResponseBody)
   }
   let headers: Record<string, string> | Headers | undefined
   if (statics === undefined) {
