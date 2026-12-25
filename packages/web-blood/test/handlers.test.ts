@@ -102,11 +102,11 @@ describe("Blood server handlers", () => {
 
   test("runs again with room for a long reply, then remembers the size", async () => {
     let calls = 0
-    const long = "x".repeat(5000)
+    const long = reply("x".repeat(5000))
     guest({
-      long: (input, out, memory) => {
+      long: (...args) => {
         calls++
-        return reply(long)(input, out, memory)
+        return long(...args)
       },
     })
     const run = (await load()).bytes("long")
