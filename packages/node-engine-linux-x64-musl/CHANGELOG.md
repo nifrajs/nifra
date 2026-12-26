@@ -1,5 +1,9 @@
 # @nifrajs/node-engine-linux-x64-musl
 
+## 5.22.0
+
+No changes in this release.
+
 ## 5.21.0
 
 No changes in this release.

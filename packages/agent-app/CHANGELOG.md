@@ -1,5 +1,12 @@
 # @nifrajs/agent-app
 
+## 5.22.0
+
+### Patch Changes
+
+- @nifrajs/agent-protocol@5.22.0
+  - @nifrajs/utils@5.22.0
+
 ## 5.21.0
 
 ### Patch Changes

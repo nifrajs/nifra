@@ -1,5 +1,11 @@
 # @nifrajs/devtools
 
+## 5.22.0
+
+### Patch Changes
+
+- @nifrajs/otel@5.22.0
+
 ## 5.21.0
 
 ### Patch Changes

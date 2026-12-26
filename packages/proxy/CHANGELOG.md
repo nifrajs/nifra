@@ -1,5 +1,11 @@
 # @nifrajs/proxy
 
+## 5.22.0
+
+### Minor Changes
+
+- a5e4d38: `x-http-method-override`, `x-method-override` and `x-http-method` are no longer forwarded upstream, so an upstream that honors them cannot run a different method than the one the proxy received. An upstream that needs one can be given a fixed value through the `headers` option.
+
 ## 5.21.0
 
 No changes in this release.

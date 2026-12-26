@@ -1,5 +1,33 @@
 # @nifrajs/cli
 
+## 5.22.0
+
+### Patch Changes
+
+- Updated dependencies [7bdffa1]
+- Updated dependencies [7e172fe]
+- Updated dependencies [036ec64]
+- Updated dependencies [193bf37]
+- Updated dependencies [4b12731]
+- Updated dependencies [fc9b702]
+- Updated dependencies [a5e4d38]
+- Updated dependencies [cdeea12]
+  - @nifrajs/web-rust@5.22.0
+  - @nifrajs/web-blood@5.22.0
+  - @nifrajs/web@5.22.0
+  - @nifrajs/core@5.22.0
+  - @nifrajs/client@5.22.0
+  - @nifrajs/i18n@5.22.0
+  - @nifrajs/mcp@5.22.0
+  - @nifrajs/schema@5.22.0
+  - @nifrajs/testing@5.22.0
+  - @nifrajs/verify@5.22.0
+  - @nifrajs/agent-review@5.22.0
+  - @nifrajs/mcp-db@5.22.0
+  - @nifrajs/runner@5.22.0
+  - @nifrajs/utils@5.22.0
+  - @nifrajs/verify-core@5.22.0
+
 ## 5.21.0
 
 ### Minor Changes

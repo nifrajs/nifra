@@ -382,7 +382,7 @@ async function fullHelp(): Promise<string> {
 }
 
 // Kept in lockstep with packages/cli/package.json by check:publish's version-consistency gate.
-const CLI_VERSION = "5.21.0"
+const CLI_VERSION = "5.22.0"
 
 // A render adapter + nifra server are opaque to the CLI (it just forwards them); cast at the seam.
 // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: loaded framework adapter conforms to RenderAdapter contract

@@ -1,5 +1,15 @@
 # @nifrajs/node
 
+## 5.22.0
+
+### Patch Changes
+
+- 4b12731: `parseByteRange`, the logger (`jsonLogger`, `redactLogFields`), `attachCapabilityJournal`,
+  `routeTemplateOf` and the admission types now live in `@nifrajs/kit`; `@nifrajs/core` re-exports them
+  from the same paths. `@nifrajs/middleware` imports them from kit.
+- ea12580: On Node 26.15.1, a server that answered a few requests and then sat idle could serve later requests
+  11-17% slower. It now keeps its speed.
+
 ## 5.21.0
 
 No changes in this release.
