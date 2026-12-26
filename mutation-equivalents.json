@@ -1124,6 +1124,13 @@
       "code": "if (stateVisitor !== visitor) entry.reset(false)",
       "from": "false",
       "reason": "reset() reads its argument only inside the function it returns, which this call discards."
+    },
+    {
+      "op": "x++->x--",
+      "fn": "forget",
+      "code": "visitor++",
+      "from": "visitor++",
+      "reason": "The visitor number is only copied and compared for equality, so counting down also yields a value nothing holds yet."
     }
   ],
   "packages/web/src/router.ts": [

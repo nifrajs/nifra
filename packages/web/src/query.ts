@@ -326,7 +326,7 @@ interface Entry extends LiveFields {
   /** Bumped by `invalidateQueries`/`refetch` to supersede any in-flight fetch begun before it. */
   generation: number
   /** The visitor count the fetch that settled `state` started at. */
-  answeredFor: number
+  answeredFor: number | undefined
   invalidated: boolean
   /** Scheduled eviction time (set when subscribers hit 0; cleared on resubscribe). */
   gcAt: number | undefined
@@ -495,7 +495,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       promise: undefined,
       promiseGen: 0,
       generation: 0,
-      answeredFor: -1,
+      answeredFor: undefined,
       invalidated: false,
       subscribers: 0,
       gcAt: undefined,
@@ -888,7 +888,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     let state: QueryState<InfiniteData<T, P>> = PENDING as QueryState<InfiniteData<T, P>>
     const pending = state
     let generation = 0
-    let answeredFor = -1
+    let answeredFor: number | undefined
     let invalidated = false
     let promise: Promise<InfiniteData<T, P>> | undefined
     let startTick = 0
@@ -898,7 +898,6 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       for (const l of listeners) l()
     }
     const setState = (next: QueryState<InfiniteData<T, P>>): void => {
-      stateVisitor = visitor
       state = Object.freeze(next)
       emit()
     }
@@ -944,10 +943,6 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       // The pages may be the previous visitor's: the call answers as the reload the change started
       // does, loading again from what the change left if none has.
       const again = (): Promise<InfiniteData<T, P>> => {
-        if (gen === generation) {
-          generation++
-          promise = undefined
-        }
         if (promise === undefined && answeredFor === visitor && !invalidated) {
           if (state.status === "error") return Promise.reject(state.error)
           if (state.data !== undefined) return Promise.resolve(state.data)

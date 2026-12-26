@@ -2804,12 +2804,6 @@
     {
       "op": "delete statement",
       "fn": "again",
-      "code": "generation++",
-      "from": "generation++"
-    },
-    {
-      "op": "delete statement",
-      "fn": "again",
       "code": "if (gen === entry.generation) entry.generation++",
       "from": "entry.generation++"
     },
@@ -2818,12 +2812,6 @@
       "fn": "clear",
       "code": "epoch = documentEpoch()",
       "from": "epoch = documentEpoch()"
-    },
-    {
-      "op": "delete statement",
-      "fn": "emit",
-      "code": "for (const l of listeners) l()",
-      "from": "l()"
     },
     {
       "op": "delete statement",
@@ -2943,28 +2931,9 @@
     },
     {
       "op": "delete statement",
-      "fn": "setState",
-      "code": "emit()",
-      "from": "emit()",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
       "fn": "subscribe",
       "code": "entry.gcAt = undefined",
       "from": "entry.gcAt = undefined"
-    },
-    {
-      "op": "delete statement",
-      "fn": "subscribe",
-      "code": "listeners.add(listener)",
-      "from": "listeners.add(listener)"
-    },
-    {
-      "op": "delete statement",
-      "fn": "subscribe",
-      "code": "listeners.delete(listener)",
-      "from": "listeners.delete(listener)"
     },
     {
       "op": "delete statement",
@@ -3069,12 +3038,6 @@
       "fn": "fetchFirst",
       "code": "return Promise.resolve(state.data)",
       "from": "return Promise.resolve(state.data)"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "again",
-      "code": "generation++",
-      "from": "generation++"
     },
     {
       "op": "x++->x--",
