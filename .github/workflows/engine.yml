@@ -212,6 +212,20 @@ jobs:
             echo "::endgroup::"
           done
 
+      # The Node tests above hand the parser large buffers, where a load past a request stays inside
+      # the allocation. These give every head a buffer of its exact length.
+      - name: Test the HTTP parser's bounds under AddressSanitizer
+        env:
+          CC: clang
+          RUSTC_BOOTSTRAP: "1"
+          RUSTFLAGS: "-Zsanitizer=address -Clinker=clang"
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: |
+          cargo test --release --locked --target x86_64-unknown-linux-gnu -p nifra-http --test httparse_differential
+          cargo test --release --locked --target x86_64-unknown-linux-gnu --manifest-path vendor/httparse/Cargo.toml --lib --tests
+        working-directory: native/nifra-engine
+
   websocket-conformance:
     # The longest job: main pushes and manual runs only.
     if: github.event_name != 'pull_request'

@@ -31,9 +31,12 @@ macro_rules! outcome {
 }
 
 fn same(input: &[u8]) {
+    // Its own allocation of exactly this length: under AddressSanitizer a load past the end fails,
+    // where a sub-slice of a longer buffer would hide it.
+    let exact: Box<[u8]> = input.into();
     assert_eq!(
-        outcome!(httparse, input),
-        outcome!(upstream, input),
+        outcome!(httparse, &exact),
+        outcome!(upstream, &exact),
         "input: {:?}",
         String::from_utf8_lossy(input)
     );
