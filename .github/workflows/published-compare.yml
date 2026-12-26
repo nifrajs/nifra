@@ -1,0 +1,119 @@
+name: Published compare
+
+# Temporary: the benchmark's nifra entry on the published 5.20 and 5.22.0 packages, beside
+# morojs-engine and apex, on x86. No local build: npm supplies the packages and the addon.
+on:
+  push:
+    branches: [ci/published-compare]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: published ${{ matrix.sample }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
+    env:
+      ROUNDS: "12"
+      UPSTREAM: 26106b6537a5e64e56221a2b8a62b327e6bfd0fc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wrk strace linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.yama.ptrace_scope=0
+
+      - name: Install zrk
+        run: |
+          curl -fsSLO https://github.com/zoxy-io/zrk/releases/download/v3.1.0/zrk-3.1.0-x86_64-linux.tar.gz
+          echo "e9c413ab227a0c32a50041ad45d764ef79c27a8d9664f3c5b80e9b4d7f07bd77  zrk-3.1.0-x86_64-linux.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zrk"
+          tar xzf zrk-3.1.0-x86_64-linux.tar.gz -C "$RUNNER_TEMP/zrk"
+          sudo install -m 755 "$(find "$RUNNER_TEMP/zrk" -type f -name zrk | head -1)" /usr/local/bin/zrk
+
+      - name: Fetch and build the servers
+        # Outside the checkout: the repository's workspace globs would claim apps/nifra.
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init -q upstream
+          git -C upstream fetch -q --depth 1 https://github.com/the-benchmarker/web-frameworks "$UPSTREAM"
+          git -C upstream checkout -q FETCH_HEAD
+          fetch() { mkdir -p "$(dirname "$2")" && cp "upstream/$1" "$2"; }
+          for pair in nifra520:nifra-node-rust nifra522:nifra-node-rust moro:morojs-engine; do
+            app="apps/${pair%:*}"
+            for file in app.mjs cluster.mjs package.json; do
+              fetch "javascript/${pair#*:}/$file" "$app/$file"
+            done
+            if [ "${pair%:*}" = nifra522 ]; then
+              sed -i 's/"~5\.20\.0"/"5.22.0"/g' "$app/package.json"
+              test "$(grep -c '"5.22.0"' "$app/package.json")" = 3
+            fi
+            (cd "$app" && npm install --ignore-scripts --no-audit --no-fund)
+          done
+          for file in common default user_post user_id; do
+            fetch ".load_scripts/$file.lua" "load/.load_scripts/$file.lua"
+          done
+          fetch c/apex/server.c apps/apex/server.c
+          git clone -q --depth 1 --branch v1.3.1 https://github.com/xdearboy/apex apps/apex/apex
+          make -C apps/apex/apex
+          gcc -std=gnu11 -O3 -flto -g -D_GNU_SOURCE -pthread -Iapps/apex/apex/include \
+            -o apps/apex/simple apps/apex/server.c apps/apex/apex/libapex.a -pthread
+
+      - name: Both nifra installs answer the ranked routes
+        run: |
+          set -euo pipefail
+          for app in nifra520 nifra522; do
+            (cd "$RUNNER_TEMP/apps/$app" && exec env NODE_ENV=production node cluster.mjs) & pid=$!
+            curl -fsS --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:3000/
+            curl -sS -o /dev/null -w "$app GET / %{http_code} %{size_download}\n" http://127.0.0.1:3000/
+            curl -sS -o /dev/null -w "$app POST /user %{http_code} %{size_download}\n" -X POST http://127.0.0.1:3000/user
+            kill "$pid"; wait "$pid" || true
+          done
+
+      - name: Runner identity
+        run: |
+          mkdir -p bench-out
+          {
+            printf 'run_id=%s\nupstream=%s\n' "$GITHUB_RUN_ID" "$UPSTREAM"
+            date -u +%FT%TZ
+            node --version
+            for app in nifra520 nifra522; do
+              echo "== $app"
+              (cd "$RUNNER_TEMP/apps/$app" && npm ls --all 2>/dev/null | grep @nifrajs)
+              find "$RUNNER_TEMP/apps/$app/node_modules" -name '*.node' -exec sha256sum {} +
+            done
+            (cd "$RUNNER_TEMP/apps/moro" && npm ls @morojs/engine)
+            uname -srm
+            lscpu
+          } | tee bench-out/metadata.txt
+
+      - name: Profile
+        run: APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" node bench/profiling/published-compare.mjs
+
+      - name: Summary
+        if: always()
+        run: cat bench-out/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: published-${{ matrix.sample }}
+          path: |
+            bench-out
+            !bench-out/*.data
+          if-no-files-found: error
+          retention-days: 90
