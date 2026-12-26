@@ -13,6 +13,7 @@ const APPS = {
   http: { from: "../../elysia/apps.ts", factory: "httpApp" },
   realworld: { from: "../../elysia/apps.ts", factory: "realworldApp" },
   "realworld-body": { from: "../../elysia/apps.ts", factory: "realworldBodyApp" },
+  quote: { from: "../../elysia/apps.ts", factory: "quoteApp" },
   worst: { from: "../../http/worst-case/_elysia-app.ts", factory: "makeWorstElysiaApp" },
   realtime: { from: "../../realtime/elysia-app.ts", factory: undefined },
 } as const satisfies Record<ElysiaApp, unknown>

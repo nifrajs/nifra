@@ -1,5 +1,6 @@
 /** The Elysia apps every runtime serves; only the adapter in `options` differs. */
 import { Elysia, ElysiaStatus, t } from "elysia"
+import { price } from "../blood/price.ts"
 import { hash } from "../http-realworld/body-hash.ts"
 
 type Options = ConstructorParameters<typeof Elysia>[0]
@@ -12,6 +13,24 @@ const ORDERS = Array.from({ length: 25 }, (_, i) => ({
   status: i % 3 === 0 ? "shipped" : "pending",
   placedAt: "2026-06-01T10:00:00.000Z",
 }))
+
+// `t.Integer` fails the ahead-of-time build in this Elysia release; `multipleOf: 1` is the same check.
+export const quoteApp = (options?: Options) =>
+  new Elysia(options).post(
+    "/quote",
+    {
+      body: t.Object({
+        lines: t.Array(
+          t.Object({
+            cents: t.Number({ minimum: 0, maximum: 100_000_000, multipleOf: 1 }),
+            qty: t.Number({ minimum: 1, maximum: 10_000, multipleOf: 1 }),
+          }),
+          { maxItems: 500 },
+        ),
+      }),
+    },
+    ({ body }) => price(body),
+  )
 
 export const httpApp = (options?: Options) =>
   new Elysia(options)
