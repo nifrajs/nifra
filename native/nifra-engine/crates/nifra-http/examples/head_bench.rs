@@ -18,25 +18,26 @@ macro_rules! run {
     };
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let [_, parser, case, count] = args.as_slice() else {
-        panic!("usage: head_bench <fork|upstream> <case> <count>");
+        return Err("usage: head_bench <fork|upstream> <case> <count>".into());
     };
     let head = heads::ALL
         .iter()
         .find(|(name, _)| name == case)
-        .expect("unknown case")
+        .ok_or("unknown case")?
         .1;
-    let count: u32 = count.parse().expect("count");
+    let count: u32 = count.parse()?;
     let start = std::time::Instant::now();
     match parser.as_str() {
         "fork" => run!(httparse, head, count),
         "upstream" => run!(upstream, head, count),
-        other => panic!("unknown parser {other}"),
+        _ => return Err("unknown parser".into()),
     }
     println!(
         "{:.2}",
         start.elapsed().as_nanos() as f64 / f64::from(count)
     );
+    Ok(())
 }
