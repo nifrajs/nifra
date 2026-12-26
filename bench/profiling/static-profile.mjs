@@ -17,8 +17,7 @@ const nifra = (addon) => ({
 })
 const SERVERS = {
   main: nifra(process.env.ADDON_MAIN),
-  broad: nifra(process.env.ADDON_BROAD),
-  narrow: nifra(process.env.ADDON_NARROW),
+  fork: nifra(process.env.ADDON_FORK),
   moro: { app: "moro", cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
   apex: { app: "apex", cmd: ["./simple"], env: {} },
 }
@@ -29,8 +28,6 @@ const ROUTES = [
 // Served through JavaScript and not ranked: they show what the broad profile costs or gains there.
 const OTHER = [
   { name: "GET /user/:id", slug: "user-id", path: "/user/12345678", script: "user_id.lua", method: "GET" },
-  { name: "GET /serialization", slug: "serialization", path: "/serialization", script: "serialization.lua", method: "GET", not: "apex" },
-  { name: "POST /deserialization", slug: "deserialization", path: "/deserialization", script: "deserialization.lua", method: "POST", not: "apex" },
 ]
 const url = (route) => `http://127.0.0.1:3000${route.path}`
 mkdirSync(OUT, { recursive: true })
@@ -221,18 +218,17 @@ for (const route of ROUTES) {
 }
 writeFileSync(join(OUT, "breakdown.json"), JSON.stringify(breakdown, null, 1))
 lines.push("", "CPU per request against another target, paired by round: median ratio (rounds lower / rounds).", "",
-  "| route | broad / main | narrow / main | broad / narrow | main / moro | broad / moro | broad / apex |",
-  "|---|---|---|---|---|---|---|")
+  "| route | fork / main | fork / moro | fork / apex | main / moro |",
+  "|---|---|---|---|---|")
 for (const route of [...ROUTES, ...OTHER]) {
   const cell = (a, b) => {
-    if (a === route.not || b === route.not) return "-"
     const at = (target, round) =>
       samples.find((s) => s.target === target && s.route === route.name && s.round === round).cpu
     const ratios = Array.from({ length: ROUNDS }, (_, r) => at(a, r) / at(b, r))
     return `${median(ratios).toFixed(3)} (${ratios.filter((x) => x < 1).length}/${ratios.length})`
   }
   lines.push(
-    `| ${route.name} | ${cell("broad", "main")} | ${cell("narrow", "main")} | ${cell("broad", "narrow")} | ${cell("main", "moro")} | ${cell("broad", "moro")} | ${cell("broad", "apex")} |`,
+    `| ${route.name} | ${cell("fork", "main")} | ${cell("fork", "moro")} | ${cell("fork", "apex")} | ${cell("main", "moro")} |`,
   )
 }
 for (const route of ROUTES) {
