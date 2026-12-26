@@ -62,7 +62,11 @@ type Reply = Response<BoxBody<Bytes, hyper::Error>>;
 
 // The two handlers below follow the rules of the benchmark's nifra entry (app.mjs).
 fn status(code: u16) -> Reply {
-    Response::builder().status(code).body(empty()).unwrap()
+    Response::builder()
+        .status(code)
+        .header("content-type", "text/plain; charset=utf-8")
+        .body(empty())
+        .unwrap()
 }
 
 fn json(text: String) -> Reply {
