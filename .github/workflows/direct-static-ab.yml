@@ -1,0 +1,88 @@
+name: Direct static A/B
+
+# Temporary: the addon before and after the direct static path, built and measured on one x86 runner.
+on:
+  push:
+    branches: [ci/direct-static-ab]
+
+permissions:
+  contents: read
+
+jobs:
+  ab:
+    name: A/B ${{ matrix.replica }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2, 3]
+    env:
+      BASE: 170cda6431a7f7c8516baa201d3e469612bfa174
+      BRANCH: 3e21dbbea
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.1
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wrk linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+
+      - name: Runner identity
+        run: |
+          mkdir -p bench-out
+          {
+            printf 'commit=%s\nbase=%s\nbranch=%s\n' "$GITHUB_SHA" "$BASE" "$BRANCH"
+            date -u +%FT%TZ
+            node --version
+            rustc --version
+            uname -srm
+            lscpu
+          } | tee bench-out/metadata.txt
+
+      - name: Install and build
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bun run --filter '@nifrajs/node-engine' build
+
+      - name: Build both addons
+        run: |
+          for pair in base:"$BASE" branch:"$BRANCH"; do
+            dir="$RUNNER_TEMP/${pair%:*}"
+            mkdir -p "$dir"
+            git archive "${pair#*:}" native/nifra-engine | tar x -C "$dir"
+            cargo build --release --locked -p nifra-napi --manifest-path "$dir/native/nifra-engine/Cargo.toml"
+            cp "$dir/native/nifra-engine/target/release/libnifra_napi.so" "$RUNNER_TEMP/${pair%:*}.node"
+          done
+
+      - name: Compare
+        env:
+          ROOT: ${{ github.workspace }}
+          OUT: bench-out
+        run: |
+          export ADDON_BASE="$RUNNER_TEMP/base.node" ADDON_BRANCH="$RUNNER_TEMP/branch.node"
+          node packages/node-engine/bench/ab-static.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: direct-static-ab-${{ matrix.replica }}
+          path: |
+            bench-out
+            !bench-out/perf.data*
+          if-no-files-found: error
+          retention-days: 90
