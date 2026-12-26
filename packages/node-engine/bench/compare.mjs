@@ -178,13 +178,14 @@ for (const name of names) {
       const target = targets[(i + round) % targets.length]
       // fetch refuses some ports (6000, 6665-6669), so the range has none of them.
       const port = 7100 + Math.floor(Math.random() * 800)
+      const stack = target.replace(/#\d$/, "")
       // `pure-blood` is a native binary, so it takes only the port.
       const [cmd, args] =
-        target === "pure-blood"
+        stack === "pure-blood"
           ? withPin(pin?.server, env.PURE_BLOOD, [String(port)])
-          : withPin(pin?.server, target.startsWith("bun-") ? "bun" : "node", [
+          : withPin(pin?.server, stack.startsWith("bun-") ? "bun" : "node", [
               server,
-              target.replace(/#\d$/, ""),
+              stack,
               String(port),
             ])
       const child = spawn(cmd, args, {
