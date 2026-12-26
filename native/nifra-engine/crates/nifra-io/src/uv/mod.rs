@@ -46,6 +46,11 @@ pub trait UvCallbacks {
     /// once, so that a bad preface is answered as HTTP/2 and not parsed as HTTP/1.
     fn on_h2_negotiated(&mut self, _conn_id: u32) {}
     fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction;
+    /// Answers `bytes` when they are exactly one request for a static route on a connection with
+    /// nothing else in flight. `false` leaves the bytes for `on_data` and the connection untouched.
+    fn try_static(&mut self, _conn_id: u32, _bytes: &[u8], _out: &mut Vec<u8>) -> bool {
+        false
+    }
     /// Whether `on_turn_end` has queued work (e.g. a non-empty JS request batch) to flush.
     /// Returning `false` lets the reactor skip `on_turn_end` on pure native fast-route turns.
     fn has_turn_work(&self) -> bool {

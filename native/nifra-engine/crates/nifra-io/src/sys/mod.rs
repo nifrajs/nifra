@@ -8,8 +8,8 @@ mod slab;
 mod sock;
 mod uv_ffi;
 
-#[cfg(test)]
-use conn::write_bytes_or_queue;
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) use conn::write_bytes_or_queue;
 #[cfg(target_os = "linux")]
 pub(crate) use conn::WriteStepOutcome;
 pub(crate) use conn::{

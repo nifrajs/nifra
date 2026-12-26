@@ -9,7 +9,8 @@ use std::rc::Rc;
 use crate::sys::{
     flush_write_buf_core, free_handle, handle_ctx, open_spare_fd, peer_ip_from_storage,
     poll_handle_ctx, read_into_conn, restore_callbacks, set_tcp_nodelay, socket_incoming_cpu,
-    uv_api, write_buf_limit, ConnCore, FlushAction, PreparedDispatch,
+    uv_api, write_buf_limit, write_bytes_or_queue, ConnCore, FlushAction, HalfClose,
+    PreparedDispatch,
 };
 
 use super::{
@@ -156,6 +157,38 @@ unsafe fn handle_client_readable(
                     }
                 } else {
                     libc::epoll_ctl(epfd, libc::EPOLL_CTL_DEL, conn.fd, std::ptr::null_mut());
+                }
+            }
+
+            if !remove
+                && !read_ended
+                && direct_len > 0
+                && events & libc::EPOLLOUT as u32 == 0
+                && conn.write_buf.is_empty()
+                && !conn.writable_armed
+                && !conn.close_after_write
+                && conn.cork_depth == 0
+                && conn.half_close == HalfClose::None
+                && st_ref.core.deferred.bytes.is_empty()
+            {
+                if let Some(callbacks) = st_ref.core.callbacks.as_mut() {
+                    // SAFETY: `recv_nonblock` initialized the first `direct_len` bytes.
+                    let bytes =
+                        std::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), direct_len);
+                    let out = &mut st_ref.core.scratch_write;
+                    out.clear();
+                    if callbacks.try_static(conn_id, bytes, out) {
+                        conn.dispatching = false;
+                        conn.partial_since = None;
+                        let max_write = write_buf_limit(st_ref.core.cfg);
+                        let fa = write_bytes_or_queue(conn, out, max_write);
+                        if fa == FlushAction::Close || conn.queued_bytes() > max_write {
+                            remove = true;
+                        } else if fa != FlushAction::None {
+                            apply_epoll_flush_action(epfd, conn, conn_id, fa);
+                        }
+                        direct_len = 0;
+                    }
                 }
             }
 

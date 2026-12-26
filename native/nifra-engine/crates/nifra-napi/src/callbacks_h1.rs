@@ -4,6 +4,54 @@ use super::callbacks::HttpUvCallbacks;
 use super::*;
 
 impl HttpUvCallbacks {
+    pub(super) fn try_static_h1(&mut self, conn_id: u32, bytes: &[u8], out: &mut Vec<u8>) -> bool {
+        let (post, target) = if let Some(rest) = bytes.strip_prefix(b"GET ") {
+            (false, rest)
+        } else if let Some(rest) = bytes.strip_prefix(b"POST ") {
+            (true, rest)
+        } else {
+            return false;
+        };
+        let Some(end) = target.iter().position(|&b| b == b' ' || b == b'?') else {
+            return false;
+        };
+        let mut st = self.shared.borrow_mut();
+        // Looked up ahead of the parse, so that other routes are not parsed twice.
+        if !st.routes.has_static(post, &target[..end]) {
+            return false;
+        }
+        if st.conn_meta.get_mut(conn_id).is_some_and(|slot| {
+            slot.is_special_mode() || slot.chunk_resume.is_some() || slot.has_h1_pending()
+        }) {
+            return false;
+        }
+        let Ok(ParseStatus::Complete(req)) =
+            parse_http1_resume(bytes, st.limits, &mut ChunkResume::default())
+        else {
+            return false;
+        };
+        if req.total_bytes != bytes.len()
+            || !req.keep_alive
+            || req.is_ws_upgrade
+            || req.over_max_body
+            || req.method_idx != u32::from(post) as _
+            || (post && (!req.body.is_empty() || req.browser_origin))
+        {
+            return false;
+        }
+        st.queued_write_at = None;
+        st.continue_owed = 0;
+        if let Some(slot) = st.conn_meta.get_mut(conn_id) {
+            slot.continue_checked = false;
+        }
+        let (sec, date_text) = nifra_http::date::now_cached();
+        if post {
+            st.routes.try_match_post_at(req.path, sec, &date_text, out)
+        } else {
+            st.routes.try_match_get_at(req.path, sec, &date_text, out)
+        }
+    }
+
     /// HTTP/1.1 request parsing and fast-route/batch dispatch loop with `st` already borrowed.
     pub(super) fn on_h1_data_locked<'a>(
         &'a self,

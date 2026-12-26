@@ -18,6 +18,10 @@ impl UvCallbacks for HttpUvCallbacks {
         }
     }
 
+    fn try_static(&mut self, conn_id: u32, bytes: &[u8], out: &mut Vec<u8>) -> bool {
+        self.try_static_h1(conn_id, bytes, out)
+    }
+
     fn on_data(&mut self, conn_id: u32, read_buf: &[u8], write_buf: &mut Vec<u8>) -> ConnAction {
         self.on_data_body(conn_id, read_buf, write_buf)
     }

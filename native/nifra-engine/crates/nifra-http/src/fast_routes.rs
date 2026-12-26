@@ -161,6 +161,15 @@ fn upsert_static(table: &mut StaticTable, path: String, route: StaticRoute) {
 
 impl FastRoutes {
     #[inline]
+    pub fn has_static(&self, post: bool, path: &[u8]) -> bool {
+        let table = if post {
+            &self.static_post
+        } else {
+            &self.static_get
+        };
+        find_static(table, path).is_ok()
+    }
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.static_get.is_empty() && self.static_post.is_empty() && self.param_get.is_empty()
     }

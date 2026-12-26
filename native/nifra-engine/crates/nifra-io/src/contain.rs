@@ -25,6 +25,9 @@ impl UvCallbacks for Contained {
             self.0.on_data(conn_id, read_buf, write_buf)
         })
     }
+    fn try_static(&mut self, conn_id: u32, bytes: &[u8], out: &mut Vec<u8>) -> bool {
+        contain(false, || self.0.try_static(conn_id, bytes, out))
+    }
     fn has_turn_work(&self) -> bool {
         contain(true, || self.0.has_turn_work())
     }
