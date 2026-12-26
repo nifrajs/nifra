@@ -982,3 +982,34 @@ test("a mutation stops listening for sign-ins once its last subscriber leaves", 
   off()
   expect(listening()).toBe(before)
 })
+
+test("a value written after a change is there for a handle made before it", () => {
+  const c = createQueryClient({ now: () => 0 })
+  const held = c.query(["me"], async () => "fetched")
+  c.clear()
+  c.setQueryData(queryKey(["me"]), "written")
+  expect(held.snapshot().data).toBe("written")
+})
+
+test("a load still in flight across an invalidation and a write publishes nothing", async () => {
+  const c = createQueryClient({ now: () => 0 })
+  const g = gated()
+  const handle = c.query(["me"], g.fn)
+  const call = handle.fetch()
+  c.invalidateQueries(["me"])
+  c.setQueryData(queryKey(["me"]), "written")
+  g.resolve(0, "older")
+  await call
+  expect(handle.snapshot().data).toBe("written")
+})
+
+test("a fetch after a change and an invalidation does not join the load from before them", () => {
+  const c = createQueryClient({ now: () => 0 })
+  const g = gated()
+  const handle = c.query(["me"], g.fn)
+  void handle.fetch()
+  c.clear()
+  c.invalidateQueries(["me"])
+  void handle.fetch()
+  expect(g.calls()).toBe(2)
+})
