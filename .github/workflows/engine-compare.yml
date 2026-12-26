@@ -1,14 +1,23 @@
 name: Engine compare
+run-name: compare ${{ inputs.set }} ${{ inputs.sample }}
 
-# x86: the engine's direct static-route path against main on the ranked routes, with
-# morojs-engine and apex.
+# x86: nifra (main, and main built with PGO) on the benchmark's small routes, against either
+# morojs-engine and apex, or hyper. Each dispatch is one sample on whatever CPU the runner has.
 on:
   workflow_dispatch:
     inputs:
+      set:
+        type: choice
+        options: [frameworks, hyper]
+        default: frameworks
+      sample:
+        description: Label for this run
+        type: string
+        default: "1"
       rounds:
         description: Rotations per route
         type: number
-        default: 16
+        default: 12
 
 permissions:
   contents: read
@@ -19,7 +28,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 150
     env:
-      ROUNDS: ${{ inputs.rounds || '16' }}
+      ROUNDS: ${{ inputs.rounds || '12' }}
       UPSTREAM: https://raw.githubusercontent.com/the-benchmarker/web-frameworks/26106b6537a5e64e56221a2b8a62b327e6bfd0fc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -30,12 +39,6 @@ jobs:
         with:
           ref: main
           path: addon-src
-          persist-credentials: false
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: perf/engine-direct-static
-          path: addon-branch
           persist-credentials: false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -90,19 +93,27 @@ jobs:
           gcc -std=gnu11 -O3 -flto -g -D_GNU_SOURCE -pthread -Iapps/apex/apex/include \
             -o apps/apex/simple apps/apex/server.c apps/apex/apex/libapex.a -pthread
 
+      - name: Build hyper
+        # The benchmark's source and release flags; dependencies resolve fresh, as its image does.
+        run: |
+          cd "$RUNNER_TEMP"
+          p='--config profile.release'
+          cargo build --release --manifest-path upstream/rust/hyper/Cargo.toml --target-dir hyper-target \
+            $p.opt-level=3 $p.debug=false $p.debug-assertions=false $p.overflow-checks=false \
+            $p.lto=true $p.panic=\"abort\" $p.incremental=false $p.codegen-units=1 $p.rpath=false $p.strip=false
+          mkdir -p apps/hyper
+          cp hyper-target/release/server apps/hyper/hyper-server
+
       - name: Build the addons with symbols
         env:
           CARGO_PROFILE_RELEASE_STRIP: none
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: |
           set -euo pipefail
-          for name in main:addon-src direct:addon-branch; do
-            dir="${name#*:}/native/nifra-engine"
-            cargo build --release --locked -p nifra-napi --manifest-path "$dir/Cargo.toml"
-            cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_${name%:*}.node"
-          done
+          cargo build --release --locked -p nifra-napi --manifest-path addon-src/native/nifra-engine/Cargo.toml
+          cp addon-src/native/nifra-engine/target/release/libnifra_napi.so "$RUNNER_TEMP/nifra_main.node"
 
-      - name: Build the PGO addons, without and with the direct path
+      - name: Build the PGO addon
         working-directory: pgo-src
         env:
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -114,22 +125,16 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           bun run --filter '@nifrajs/node-engine' build
-          train() {
-            native/nifra-engine/scripts/build-pgo.sh "node scripts/pgo-workload.mjs"
-            cp native/nifra-engine/target/pgo/nifra_napi.node "$RUNNER_TEMP/nifra_$1.node"
-          }
-          # Both are built in this checkout: the release PGO branch has main's engine sources.
+          # The release PGO branch must carry main's engine sources.
           git diff --no-index --stat ../addon-src/native/nifra-engine/crates native/nifra-engine/crates
-          train pgo
-          rm -rf native/nifra-engine/crates
-          cp -r ../addon-branch/native/nifra-engine/crates native/nifra-engine/crates
-          train directpgo
+          native/nifra-engine/scripts/build-pgo.sh "node scripts/pgo-workload.mjs"
+          cp native/nifra-engine/target/pgo/nifra_napi.node "$RUNNER_TEMP/nifra_pgo.node"
 
       - name: Runner identity
         run: |
           mkdir -p bench-out
           {
-            printf 'run_id=%s\nmain=%s\nbranch=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)" "$(git -C addon-branch rev-parse HEAD)"
+            printf 'run_id=%s\nmain=%s\nbranch=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)" "$(git -C pgo-src rev-parse HEAD)"
             date -u +%FT%TZ
             node --version
             rustc --version
@@ -142,8 +147,8 @@ jobs:
 
       - name: Profile
         run: |
-          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_DIRECT="$RUNNER_TEMP/nifra_direct.node" \
-            ADDON_PGO="$RUNNER_TEMP/nifra_pgo.node" ADDON_DIRECTPGO="$RUNNER_TEMP/nifra_directpgo.node" \
+          SET="${{ inputs.set }}" APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" \
+            ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_PGO="$RUNNER_TEMP/nifra_pgo.node" \
             node bench/profiling/static-profile.mjs
 
       - name: Summary
@@ -153,7 +158,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: static-profile
+          name: compare-${{ inputs.set }}-${{ inputs.sample }}
           path: |
             bench-out
             !bench-out/*.data
