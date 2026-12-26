@@ -65,6 +65,11 @@ describe.skipIf(blood === "")("real Blood toolchain", () => {
         rejected = thrown
       }
       expect(rejected).toHaveProperty("status", 400)
+
+      // The handler is the only check on a raw body, so it holds the line limit too.
+      const lines = Array.from({ length: 501 }, () => ({ cents: 1, qty: 1 }))
+      expect(() => quote({ lines })).toThrow()
+      expect(quote({ lines: lines.slice(1) })).toHaveProperty("total_cents", 500)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

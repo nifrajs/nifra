@@ -3,6 +3,9 @@ namespace pricing
 
 const DISCOUNT_FROM_CENTS: i64 = 100_000
 
+/// The `maxItems` of the schema, which the generated structs do not carry.
+pub const MAX_LINES: u64 = 500
+
 /// Writes `json` when it fits and returns its length either way, so the host can retry with room.
 fn reply(json: [u8], mut out: [u8]) -> i32 {
     let len = json.len()
@@ -33,8 +36,12 @@ pub fn price(order: contracts.QuoteInput) -> contracts.QuoteOutput {
 pub fn quote(input: [u8], mut out: [u8]) -> i32 {
     try {
         let order = std.json.decode<contracts.QuoteInput>(std.text.from_utf8_slice(input)?)?
-        let json: str = std.json.encode(price(order))
-        reply(json, mut out)
+        if order.lines.len() > MAX_LINES {
+            -400
+        } else {
+            let json: str = std.json.encode(price(order))
+            reply(json, mut out)
+        }
     } catch {
         std.Malformed { .. } => -400,
         std.json.Bad { .. } => -400

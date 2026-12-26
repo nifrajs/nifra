@@ -1,10 +1,12 @@
 // Rotated, serial comparison of servers under wrk on one Linux box.
 // usage: node compare.mjs   (configuration is env: ROUNDS, TARGETS, WORKLOADS, DURATION, OUT)
 // An "#2" suffix on a target repeats it as an A/A control: its gap to the original is noise.
+// SERVER names another server script; a target starting with `bun-` is run by Bun instead of Node.
 import { execFileSync, spawn } from "node:child_process"
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { isDeepStrictEqual } from "node:util"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const env = process.env
@@ -15,6 +17,7 @@ const targets = (
   "raw-nifra-engine,raw-uws,raw-node,raw-moro-engine,nifra-engine,nifra-engine-host,nifra-uws,nifra-node,moro,nifra-engine#2"
 ).split(",")
 const out = env.OUT ?? "bench-out"
+const server = env.SERVER ?? join(here, "server.mjs")
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const heavy = {
@@ -35,7 +38,27 @@ const heavy = {
   "Cache-Control": "max-age=0",
 }
 const json = (name) => `{"name":"${name}"}`
+// POST /quote of bench/blood: `expect` is checked once per server, so no target is timed while
+// answering something else.
+const quote = (lines, expect) => ({
+  method: "POST",
+  path: "/quote",
+  body: JSON.stringify({ lines }),
+  headers: { "Content-Type": "application/json" },
+  expect,
+})
 const workloads = {
+  quote: quote(
+    [
+      { cents: 250, qty: 4 },
+      { cents: 1999, qty: 3 },
+    ],
+    { total_cents: 6997, discount_cents: 0 },
+  ),
+  quote500: quote(Array(500).fill({ cents: 250, qty: 4 }), {
+    total_cents: 450_000,
+    discount_cents: 50_000,
+  }),
   get: { method: "GET", path: "/user/7" },
   getheavy: { method: "GET", path: "/user/7", headers: heavy },
   post13: {
@@ -153,12 +176,18 @@ for (const name of names) {
   for (let round = 0; round < rounds; round++) {
     for (let i = 0; i < targets.length; i++) {
       const target = targets[(i + round) % targets.length]
-      const port = 5900 + Math.floor(Math.random() * 1000)
-      const [cmd, args] = withPin(pin?.server, "node", [
-        join(here, "server.mjs"),
-        target.replace(/#\d$/, ""),
-        String(port),
-      ])
+      // fetch refuses some ports (6000, 6665-6669), so the range has none of them.
+      const port = 7100 + Math.floor(Math.random() * 800)
+      const stack = target.replace(/#\d$/, "")
+      // `pure-blood` is a native binary, so it takes only the port.
+      const [cmd, args] =
+        stack === "pure-blood"
+          ? withPin(pin?.server, env.PURE_BLOOD, [String(port)])
+          : withPin(pin?.server, stack.startsWith("bun-") ? "bun" : "node", [
+              server,
+              stack,
+              String(port),
+            ])
       const child = spawn(cmd, args, {
         env: { ...env, NODE_ENV: "production" },
         stdio: ["ignore", "ignore", "inherit"],
@@ -169,6 +198,12 @@ for (const name of names) {
         if (child.exitCode !== null)
           throw new Error(`${target} exited with ${child.exitCode} before it served`)
         const url = `http://127.0.0.1:${port}${workloads[name].path}`
+        const { method, headers, body, expect } = workloads[name]
+        if (expect !== undefined) {
+          const reply = await (await fetch(url, { method, headers, body })).json()
+          if (!isDeepStrictEqual(reply, expect))
+            throw new Error(`${name} on ${target}: replied ${JSON.stringify(reply)}`)
+        }
         if (wrk(name, url).bad)
           throw new Error(`${name} on ${target}: warm-up got non-2xx or socket errors`)
         run = wrk(name, url)
@@ -229,7 +264,30 @@ for (const name of names) {
     )
   }
 }
-const table = `${rows.join("\n")}\n\n${layerRows.join("\n")}`
+// The same server and route with the handler in Blood and in TypeScript.
+const handlerRows = []
+for (const name of names) {
+  for (const stack of ["engine", "uws", "node", "bun"]) {
+    const [blood, raw, ts] = ["blood", "blood-raw", "ts"].map((handler) => {
+      const runs = results[name][`${stack}-${handler}`]
+      return runs === undefined ? undefined : median(runs.map((r) => r.rps))
+    })
+    if (blood === undefined || raw === undefined || ts === undefined) continue
+    handlerRows.push(
+      `| ${name} | ${stack} | ${Math.round(blood)} | ${Math.round(raw)} | ${Math.round(ts)} | ${(blood / ts).toFixed(3)} | ${(raw / ts).toFixed(3)} |`,
+    )
+  }
+}
+if (handlerRows.length > 0)
+  handlerRows.unshift(
+    "| workload | server | Blood rps | Blood raw-body rps | TypeScript rps | Blood / TS | raw / TS |",
+    "|---|---|---:|---:|---:|---:|---:|",
+  )
+// A table with only its two header lines has nothing to show.
+const table = [rows, layerRows, handlerRows]
+  .filter((r) => r.length > 2)
+  .map((r) => r.join("\n"))
+  .join("\n\n")
 console.log(table)
 writeFileSync(
   join(out, "engine-compare.json"),
@@ -237,4 +295,4 @@ writeFileSync(
 )
 writeFileSync(join(out, "engine-compare.md"), `${table}\n`)
 if (env.GITHUB_STEP_SUMMARY)
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `## Engine compare\n\n${table}\n`)
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `## ${env.TITLE ?? "Engine compare"}\n\n${table}\n`)

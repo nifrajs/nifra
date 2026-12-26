@@ -5,6 +5,8 @@ name: Engine compare
 # (@nifrajs/node), and Moro: the Moro framework and `@morojs/engine` written straight on its API.
 # Moro is installed here only, from the lockfile in packages/node-engine/bench/moro; no nifra
 # package depends on it. The numbers that go in a report come from this run, not a laptop.
+# The `blood` job prices one order route in Blood (@nifrajs/web-blood/handlers) and in TypeScript on
+# the same servers, beside Elysia, Hono and Fastify (bench/blood).
 on:
   workflow_dispatch:
     inputs:
@@ -24,6 +26,10 @@ on:
         description: Comma-separated HTTP/1.1 workloads; empty runs the default set
         type: string
         default: ""
+      blood_only:
+        description: Run only the Blood handler job
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +37,7 @@ permissions:
 jobs:
   compare:
     name: engine compare (HTTP/1.1)
+    if: ${{ !inputs.blood_only }}
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
@@ -110,6 +117,7 @@ jobs:
 
   compare-h2:
     name: engine compare (HTTP/2)
+    if: ${{ !inputs.blood_only }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
@@ -168,5 +176,105 @@ jobs:
         with:
           name: engine-compare-h2
           path: bench-h2-out
+          if-no-files-found: error
+          retention-days: 90
+
+  blood:
+    name: Blood handlers (HTTP/1.1)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      ROUNDS: ${{ inputs.rounds || '5' }}
+      DURATION: ${{ inputs.duration || '6' }}
+      TARGETS: >-
+        pure-blood,engine-blood,engine-blood-raw,engine-ts,uws-blood,uws-blood-raw,uws-ts,node-blood,node-blood-raw,node-ts,fastify,hono,elysia,bun-blood,bun-blood-raw,bun-ts,bun-elysia,bun-hono,engine-ts#2
+      WORKLOADS: quote,quote500
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.1
+
+      - name: Install wrk, Clang and wasm-ld
+        run: sudo apt-get update && sudo apt-get install -y wrk clang lld
+
+      - name: Install Blood 0.0.23
+        run: |
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL -o "$archive" \
+            https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          blood=$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)
+          "$blood" --version
+          echo "BLOOD=$blood" >> "$GITHUB_ENV"
+
+      - name: Runner identity
+        run: |
+          mkdir -p bench-blood-out
+          {
+            printf 'commit=%s\nrun_id=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            date -u +%FT%TZ
+            node --version
+            bun --revision
+            rustc --version
+            "$BLOOD" --version
+            clang --version | head -1
+            wrk --version 2>&1 | head -1
+            uname -srm
+            lscpu
+          } | tee bench-blood-out/metadata.txt
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: |
+          bun run build
+          bun run --filter '@nifrajs/node-engine' build
+
+      - name: Build the Rust addon
+        run: cargo build --release --locked -p nifra-napi --manifest-path native/nifra-engine/Cargo.toml
+
+      - name: Build the Blood module and the Elysia bundles
+        run: |
+          bun run examples/blood-handlers/build.ts
+          # From bench/, where Elysia's build can resolve its TypeBox imports.
+          cd bench
+          bun elysia/build.ts quote node
+          bun elysia/build.ts quote bun
+
+      # `pure-blood` is the same route served by Blood's own HTTP package, on the example's sources.
+      - name: Build the Blood server
+        run: |
+          cp examples/blood-handlers/src/{contracts,pricing}.blood bench/blood/server-blood/
+          cd bench/blood/server-blood
+          "$BLOOD" pkg fetch
+          "$BLOOD" build quote_server.main --release -o "$RUNNER_TEMP/quote-server"
+
+      - name: Compare
+        env:
+          PURE_BLOOD: ${{ runner.temp }}/quote-server
+          ROOT: ${{ github.workspace }}
+          OUT: bench-blood-out
+          SERVER: ${{ github.workspace }}/bench/blood/server.mjs
+          TITLE: Blood handlers
+        run: |
+          cp native/nifra-engine/target/release/libnifra_napi.so "$RUNNER_TEMP/nifra_napi.node"
+          export NIFRA_RUST_ENGINE_PATH="$RUNNER_TEMP/nifra_napi.node"
+          node packages/node-engine/bench/compare.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: blood-compare
+          path: bench-blood-out
           if-no-files-found: error
           retention-days: 90

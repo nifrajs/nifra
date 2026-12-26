@@ -1,10 +1,10 @@
 // Plain JavaScript: the Node profiling runner reads it too.
 import { fileURLToPath } from "node:url"
 
-const APPS = ["http", "realworld", "realworld-body", "worst", "realtime"]
+const APPS = ["http", "realworld", "realworld-body", "worst", "realtime", "quote"]
 const RUNTIMES = ["bun", "node", "deno"]
 
-/** @returns {name is "http" | "realworld" | "realworld-body" | "worst" | "realtime"} */
+/** @returns {name is "http" | "realworld" | "realworld-body" | "worst" | "realtime" | "quote"} */
 export const isElysiaApp = (name) => APPS.includes(name)
 
 /** @typedef {"bun" | "node" | "deno"} Runtime */
