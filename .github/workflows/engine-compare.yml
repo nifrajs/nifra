@@ -9,6 +9,10 @@ on:
         description: Rotations per route
         type: number
         default: 10
+      profile:
+        description: Also run the server comparison
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -41,7 +45,7 @@ jobs:
             echo
             echo '| head | parser | instructions per parse | ns per parse (median of 7) |'
             echo '|---|---|---:|---:|'
-            for head in get post browser; do
+            for head in get post browser cookie; do
               for parser in upstream fork; do
                 base=$(total "$parser" "$head" 0)
                 run=$(total "$parser" "$head" 100000)
@@ -59,6 +63,7 @@ jobs:
           if-no-files-found: error
 
   profile:
+    if: inputs.profile
     name: static route profile
     runs-on: ubuntu-26.04
     timeout-minutes: 100
