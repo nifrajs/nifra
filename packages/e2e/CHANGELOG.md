@@ -1,5 +1,19 @@
 # @nifrajs/e2e
 
+## 5.22.0
+
+### Patch Changes
+
+- Updated dependencies [036ec64]
+- Updated dependencies [193bf37]
+- Updated dependencies [4b12731]
+- Updated dependencies [ea12580]
+- Updated dependencies [a5e4d38]
+- Updated dependencies [cdeea12]
+  - @nifrajs/core@5.22.0
+  - @nifrajs/node@5.22.0
+  - @nifrajs/testing@5.22.0
+
 ## 5.21.0
 
 ### Patch Changes

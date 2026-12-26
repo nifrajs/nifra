@@ -1,4 +1,4 @@
-const COPY_VERSION = "5.21.0"
+const COPY_VERSION = "5.22.0"
 
 /** Guard process.env on hosts without Node globals or with permission-gated environment access. */
 export const canCheckCopies = typeof process !== "undefined" && !("Deno" in globalThis)

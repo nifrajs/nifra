@@ -1,5 +1,13 @@
 # @nifrajs/deno
 
+## 5.22.0
+
+### Patch Changes
+
+- 4b12731: `parseByteRange`, the logger (`jsonLogger`, `redactLogFields`), `attachCapabilityJournal`,
+  `routeTemplateOf` and the admission types now live in `@nifrajs/kit`; `@nifrajs/core` re-exports them
+  from the same paths. `@nifrajs/middleware` imports them from kit.
+
 ## 5.21.0
 
 No changes in this release.

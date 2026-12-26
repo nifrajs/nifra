@@ -20969,13 +20969,13 @@
     "name": "VERSION",
     "kind": "const",
     "package": "@nifrajs/core",
-    "signature": "export declare const VERSION: \"5.21.0\";"
+    "signature": "export declare const VERSION: \"5.22.0\";"
   },
   {
     "name": "VERSION",
     "kind": "const",
     "package": "nifra",
-    "signature": "export declare const VERSION: \"5.21.0\";"
+    "signature": "export declare const VERSION: \"5.22.0\";"
   },
   {
     "name": "ValidateUploadOptions",

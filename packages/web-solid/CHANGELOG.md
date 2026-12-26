@@ -1,5 +1,19 @@
 # @nifrajs/web-solid
 
+## 5.22.0
+
+### Patch Changes
+
+- Updated dependencies [7e172fe]
+- Updated dependencies [036ec64]
+- Updated dependencies [193bf37]
+- Updated dependencies [4b12731]
+- Updated dependencies [fc9b702]
+- Updated dependencies [a5e4d38]
+- Updated dependencies [cdeea12]
+  - @nifrajs/web@5.22.0
+  - @nifrajs/core@5.22.0
+
 ## 5.21.0
 
 ### Patch Changes

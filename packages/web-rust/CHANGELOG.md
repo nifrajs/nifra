@@ -1,5 +1,15 @@
 # @nifrajs/web-rust
 
+## 5.22.0
+
+### Minor Changes
+
+- 7bdffa1: Blood islands handle input and change events: a guest without `scratch_ptr` receives `on_str_evt(event, handler, ptr, len)`, and can keep state between events with `env.nifra_save` / `env.nifra_load`. `@nifrajs/web-blood/nifra_ui.blood` ships the DOM encoder. A module that fails while initializing no longer leaves event listeners on the island root.
+
+### Patch Changes
+
+- @nifrajs/island-trigger@5.22.0
+
 ## 5.21.0
 
 ### Minor Changes

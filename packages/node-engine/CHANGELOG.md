@@ -1,5 +1,12 @@
 # @nifrajs/node-engine
 
+## 5.22.0
+
+### Patch Changes
+
+- cece690: The Linux glibc addons are built with profile-guided optimisation, which lowers CPU per request.
+- f126f88: Replies on a pipelined HTTP/1.1 connection leave in request order when the engine calls into JavaScript part-way through a read, including a pending `100 Continue`. The epoll transport now orders connections by CPU only with `NIFRA_EPOLL_CPU_ORDER=1`.
+
 ## 5.21.0
 
 ### Patch Changes

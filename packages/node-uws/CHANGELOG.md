@@ -1,5 +1,14 @@
 # @nifrajs/node-uws
 
+## 5.22.0
+
+### Patch Changes
+
+- 995d939: A streamed response sends its first chunk without waiting for the second, so a server-sent event
+  reaches the client when it is written rather than when the next one is.
+- b798f41: A repeated method-override header whose first value is empty is now read whole, so it is refused like
+  any other.
+
 ## 5.21.0
 
 No changes in this release.

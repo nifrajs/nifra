@@ -6,7 +6,14 @@
     <atom:link href="https://nifra.dev/rss.xml" rel="self" type="application/rss+xml"/>
     <description>Engineering notes from building nifra.</description>
     <language>en</language>
-    <lastBuildDate>Wed, 23 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Sat, 26 Dec 2026 00:00:00 GMT</lastBuildDate>
+    <item>
+      <title>Nifra 5.22.0</title>
+      <link>https://nifra.dev/blog/releases/v5-22-0</link>
+      <guid isPermaLink="true">https://nifra.dev/blog/releases/v5-22-0</guid>
+      <pubDate>Sat, 26 Dec 2026 00:00:00 GMT</pubDate>
+      <description>Method-override headers (x-http-method-override, x-method-override, x-http-method) on any method but GET and HEAD, when they carry a value, are now refused with 400 method_override_not_allowed.</description>
+    </item>
     <item>
       <title>Nifra 5.21.0</title>
       <link>https://nifra.dev/blog/releases/v5-21-0</link>

@@ -1,5 +1,20 @@
 # @nifrajs/web
 
+## 5.22.0
+
+### Patch Changes
+
+- 7e172fe: Add `@nifrajs/web-blood/handlers` (experimental): `loadBloodHandlers` runs route logic written in Blood as WebAssembly, with no host imports, size limits and a fresh instance after a trap.
+- fc9b702: A visitor change now empties everything the query layer holds. A query handle kept past its eviction no longer shows the earlier visitor's data when it refetches, and a finished mutation no longer returns its data, error or variables: `snapshot()` reads as idle. A new identity epoch cookie is now honoured for up to three rounds of reloads that follow each other, after which the client takes it as the reloads' own, so a server that rotates the cookie on every response still settles.
+- Updated dependencies [036ec64]
+- Updated dependencies [193bf37]
+- Updated dependencies [4b12731]
+- Updated dependencies [a5e4d38]
+- Updated dependencies [cdeea12]
+  - @nifrajs/core@5.22.0
+  - @nifrajs/island-trigger@5.22.0
+  - @nifrajs/utils@5.22.0
+
 ## 5.21.0
 
 ### Patch Changes

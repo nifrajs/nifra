@@ -1,5 +1,16 @@
 # @nifrajs/workers
 
+## 5.22.0
+
+### Patch Changes
+
+- Updated dependencies [036ec64]
+- Updated dependencies [193bf37]
+- Updated dependencies [4b12731]
+- Updated dependencies [a5e4d38]
+- Updated dependencies [cdeea12]
+  - @nifrajs/core@5.22.0
+
 ## 5.21.0
 
 ### Patch Changes

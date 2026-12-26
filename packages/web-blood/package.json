@@ -1,6 +1,6 @@
 {
   "name": "@nifrajs/web-blood",
-  "version": "5.21.0",
+  "version": "5.22.0",
   "description": "Experimental native-DOM Blood/WASM frontend adapter, schema-to-Blood contract sync, and hardened 3-lane binary DOM bridge for @nifrajs/web.",
   "keywords": [
     "bun",
