@@ -13,12 +13,55 @@ on:
         description: Also run the server comparison
         type: boolean
         default: true
+      control:
+        description: Only check that AddressSanitizer catches a broken parser length check
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  asan-control:
+    if: inputs.control
+    name: sanitizer control
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: perf/engine-httparse-fork
+          persist-credentials: false
+
+      - name: Weaken the length check before a block load
+        run: |
+          python3 - <<'MUTATE'
+          path = "native/nifra-engine/vendor/httparse/src/simd/sse2.rs"
+          source = open(path).read()
+          check = "(bytes.len() >= BLOCK)"
+          assert source.count(check) == 1
+          open(path, "w").write(source.replace(check, "(bytes.len() >= 1)"))
+          MUTATE
+          git diff --stat
+
+      - name: The bounds test must report an overflow
+        working-directory: native/nifra-engine
+        env:
+          CC: clang
+          RUSTC_BOOTSTRAP: "1"
+          RUSTFLAGS: "-Zsanitizer=address -Clinker=clang"
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: |
+          if cargo test --release --locked --target x86_64-unknown-linux-gnu -p nifra-http \
+            --test httparse_differential > control.log 2>&1; then
+            echo "the broken check passed: the test does not see over-reads"
+            exit 1
+          fi
+          grep -m1 -A6 'ERROR: AddressSanitizer: heap-buffer-overflow' control.log
+
   parser:
+    if: ${{ !inputs.control }}
     name: parser instructions
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -63,7 +106,7 @@ jobs:
           if-no-files-found: error
 
   profile:
-    if: inputs.profile
+    if: ${{ inputs.profile && !inputs.control }}
     name: static route profile
     runs-on: ubuntu-26.04
     timeout-minutes: 100
