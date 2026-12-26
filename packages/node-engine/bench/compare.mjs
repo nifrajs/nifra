@@ -176,7 +176,8 @@ for (const name of names) {
   for (let round = 0; round < rounds; round++) {
     for (let i = 0; i < targets.length; i++) {
       const target = targets[(i + round) % targets.length]
-      const port = 5900 + Math.floor(Math.random() * 1000)
+      // fetch refuses some ports (6000, 6665-6669), so the range has none of them.
+      const port = 7100 + Math.floor(Math.random() * 800)
       const [cmd, args] = withPin(pin?.server, target.startsWith("bun-") ? "bun" : "node", [
         server,
         target.replace(/#\d$/, ""),
