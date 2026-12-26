@@ -15,13 +15,17 @@ const nifra = (addon) => ({
   app: "nifra", cmd: ["node", "cluster.mjs"],
   env: { NIFRA_RUST_ENGINE_PATH: resolve(addon), NODE_APP: "app.mjs" },
 })
+// SET picks the comparison: "frameworks" against morojs-engine and apex, or "hyper".
+const HYPER = process.env.SET === "hyper"
 const SERVERS = {
   main: nifra(process.env.ADDON_MAIN),
-  direct: nifra(process.env.ADDON_DIRECT),
   pgo: nifra(process.env.ADDON_PGO),
-  directpgo: nifra(process.env.ADDON_DIRECTPGO),
-  moro: { app: "moro", cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
-  apex: { app: "apex", cmd: ["./simple"], env: {} },
+  ...(HYPER
+    ? { hyper: { app: "hyper", cmd: ["./hyper-server"], env: {} } }
+    : {
+        moro: { app: "moro", cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
+        apex: { app: "apex", cmd: ["./simple"], env: {} },
+      }),
 }
 const ROUTES = [
   { name: "GET /", slug: "root", path: "/", script: "default.lua", method: "GET" },
@@ -181,7 +185,7 @@ for (const route of ROUTES) {
 // Self time on the server CPU, grouped by shared object and scaled to us per request.
 const group = (dso) => {
   if (dso === "[kernel.kallsyms]" || /^\[(?!JIT)[a-z_0-9]+\]$/.test(dso)) return "kernel"
-  if (/nifra|moro|simple/.test(dso)) return "engine native"
+  if (/nifra|moro|simple|hyper/.test(dso)) return "engine native"
   if (/^perf-\d+\.map|JIT|jitted/.test(dso)) return "JIT'd JS"
   if (dso === "node") return "node/V8/libuv"
   if (/libc|libm|libstdc|libgcc|ld-linux/.test(dso)) return "libc and friends"
@@ -192,7 +196,7 @@ const breakdown = []
 for (const route of ROUTES) {
   for (const target of names) {
     const stem = join(OUT, `perf-${target}-${route.slug}`)
-    const env = target === "apex" ? {} : { NODE_OPTIONS: "--perf-basic-prof --interpreted-frames-native-stack" }
+    const env = target === "apex" || target === "hyper" ? {} : { NODE_OPTIONS: "--perf-basic-prof --interpreted-frames-native-stack" }
     await withServer(target, env, async () => {
       await wrk(route, 2)
       const load = wrk(route, 24)
@@ -219,7 +223,9 @@ for (const route of ROUTES) {
   }
 }
 writeFileSync(join(OUT, "breakdown.json"), JSON.stringify(breakdown, null, 1))
-const PAIRS = [["direct", "main"], ["pgo", "main"], ["directpgo", "pgo"], ["directpgo", "main"], ["directpgo", "moro"], ["directpgo", "apex"]]
+const PAIRS = HYPER
+  ? [["pgo", "main"], ["main", "hyper"], ["pgo", "hyper"]]
+  : [["pgo", "main"], ["main", "moro"], ["main", "apex"], ["pgo", "moro"], ["pgo", "apex"]]
 lines.push("", "CPU per request against another target, paired by round: median ratio (rounds lower / rounds).", "",
   `| route | ${PAIRS.map((p) => p.join(" / ")).join(" | ")} |`, `|---|${PAIRS.map(() => "---").join("|")}|`)
 for (const route of [...ROUTES, ...OTHER]) {
