@@ -1131,6 +1131,13 @@
       "code": "visitor++",
       "from": "visitor++",
       "reason": "The visitor number is only copied and compared for equality, so counting down also yields a value nothing holds yet."
+    },
+    {
+      "op": "x++->x--",
+      "fn": "reset",
+      "code": "generation++",
+      "from": "generation++",
+      "reason": "A reset comes only with a visitor change. A load from before it answers through the visitor check, not the generation, and reaches its cleanup after the load it joined has emptied the slot. Loads since the reset still take rising numbers."
     }
   ],
   "packages/web/src/router.ts": [
