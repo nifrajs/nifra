@@ -37,7 +37,9 @@ export const backend = server()
     // validated body; runs the same whether called in-process (a loader) or over HTTP (a client fetch)
     return { applied: 12, nextCursor: c.body.cursor }
   })
-  .get("/api/me", (c) => ({ id: c.cookies.session ?? null }))`
+  .get("/api/me", () => ({ id: null })) // Guest. For signed-in users, return the verified user's id.
+
+export type Backend = typeof backend`
 
 // inProcessClient(backend) is BOTH the typed loader client (ctx.api) AND the mount target: createWebApp
 // serves it at apiPrefix. One backend, two call paths, zero hand-dispatch.
@@ -88,14 +90,13 @@ export async function loader({ api }: Route.LoaderArgs) {
 }`
 
 // The browser path: the client calls the SAME /api/* routes over HTTP - now that they're mounted.
-const CLIENT = `// doc-check: skip - imports your backend/app.ts (the BACKEND sample above).
-// frontend/sync.ts - browser code hits the mounted HTTP routes with the typed client.
+const CLIENT = `// frontend/sync.ts - browser code hits the mounted HTTP routes with the typed client.
 // A type-only import of the backend is allowed anywhere: it is erased before bundling.
 import { client } from "@nifrajs/client"
 import type { Backend } from "../backend/app"
 
-const api = client<Backend>("") // same-origin: /api/sync is served by createWebApp's mount
-export async function runSync(cursor: string) {
+export async function runSync(cursor: string, origin = "") {
+  const api = client<Backend>(origin) // Defaults to the browser's origin.
   const { data, error } = await api.api.sync.post({ cursor })
   return error ? { applied: 0 } : data
 }`

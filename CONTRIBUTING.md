@@ -100,6 +100,19 @@ ratchet, and performance gates; run `bun run check:release` when you need releas
 
 Note: `api-reference.md`, per-package `LLM.md` cards, and the `llms.txt`/`llms-full.txt` corpora are generated. Do not edit them by hand - change the source and run `bun run gen:api && bun run gen:cards` (or `bun run build && bun run gen:llms` when exported types changed); CI rejects stale copies.
 
+#### Testing documentation examples
+
+Run `bun run check:docs` to typecheck the examples and execute the multi-file tutorials.
+For a new tutorial, map its page constants to module paths in `scripts/doc-projects.ts`.
+Add `scripts/fixtures/doc-projects/<page>/smoke.ts` and any files the reader supplies.
+Import the documented modules directly. The checker writes them from the page, generates
+route types and a server manifest for projects with routes, and runs each project in a
+separate Bun process. Use loopback port 0 for HTTP and close the server in `finally`.
+
+Use `// doc-check: skip - <reason>` for illustrative fragments that need unavailable
+dependencies. Missing relative imports fail the check unless the exact page, block and
+reader-supplied import are listed in `scripts/check-doc-samples.ts`.
+
 ### 3. Where to Start
 
 Issues labeled [`good first issue`](https://github.com/nifrajs/nifra/labels/good%20first%20issue) are scoped to be approachable without deep framework knowledge, and issues labeled [`help wanted`](https://github.com/nifrajs/nifra/labels/help%20wanted) are larger pieces we would love a hand with. Commenting on an issue before starting saves duplicated work.

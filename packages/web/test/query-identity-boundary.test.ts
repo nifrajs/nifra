@@ -195,6 +195,30 @@ describe("a mutation across a visitor change", () => {
     expect(mutation.snapshot().status).toBe("idle")
   })
 
+  test("read under a new epoch cookie, is cancelled without taking the next call with it", async () => {
+    const held = Object.getOwnPropertyDescriptor(globalThis, "document")
+    const document = { cookie: "nifra-epoch=first" }
+    Object.defineProperty(globalThis, "document", { value: document, configurable: true })
+    try {
+      let calls = 0
+      const mutation = createMutation((variables: string) =>
+        ++calls === 1 ? never() : Promise.resolve(variables),
+      )
+      const first = mutation.mutate("first visitor")
+      void first.catch(() => {})
+      await flush()
+      document.cookie = "nifra-epoch=second"
+      expect(mutation.snapshot().status).toBe("idle")
+      const second = mutation.mutate("second visitor")
+      await expect(first).rejects.toBeInstanceOf(MutationCancelledError)
+      expect(await second).toBe("second visitor")
+      expect(mutation.snapshot().data).toBe("second visitor")
+    } finally {
+      if (held === undefined) Reflect.deleteProperty(globalThis, "document")
+      else Object.defineProperty(globalThis, "document", held)
+    }
+  })
+
   test("stops before the write when the change lands inside an async onMutate", async () => {
     const hold = gate()
     let ran = false

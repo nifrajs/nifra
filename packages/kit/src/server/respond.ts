@@ -657,6 +657,17 @@ function renderValue(
   // The static tier only changes WHICH prebuilt header shape the branches below reach for: the
   // request's own headers are folded on top of the declared defaults once, here.
   const own = headersInit(set)
+  // Bun copies a prebuilt Headers in one native step: writing each default costs several times more.
+  // So a record over declared defaults is only copied here, and merged when the Response needs it.
+  const overrides =
+    IS_BUN &&
+    statics !== undefined &&
+    own !== undefined &&
+    !(own instanceof Headers) &&
+    typeof result === "object" &&
+    result !== null
+      ? { ...own }
+      : undefined
   let headers: Record<string, string> | Headers | undefined
   if (statics === undefined) {
     headers = own
@@ -665,11 +676,31 @@ function renderValue(
     // equals an enclosing scope's default is still the request's, which a Headers cannot show.
     headers = new Headers(withStaticHeaderInit(set._headers, statics))
     for (const cookie of set._cookies!) headers.append("set-cookie", cookie)
-  } else {
+  } else if (overrides === undefined) {
     headers = withStaticHeaderInit(own, statics)
   }
-  const jsonCtHeaders = statics === undefined ? JSON_CT_HEADERS : statics.jsonHeaders
+  // Read after the headers and before serializing: a header may be a getter that writes the status,
+  // and a `toJSON` may write c.set.
   const status = set.status ?? (result === undefined ? 204 : 200)
+  if (overrides !== undefined) {
+    if (!isBodylessStatus(status)) {
+      // A body hook needs the text, so build from it; otherwise the runtime serializes.
+      const body = tagResponseBody ? jsonText(result) : undefined
+      const response =
+        body === undefined
+          ? jsonResponse(result, { status, headers: statics!.responseJsonInit200().headers! })
+          : new Response(body, { status, headers: statics!.jsonHeaders })
+      for (const name of Object.keys(overrides)) {
+        // `undefined` leaves the default in place, as merging the two records does.
+        if (overrides[name] !== undefined) response.headers.set(name, overrides[name])
+      }
+      return body === undefined
+        ? withBody(response, unstamped)
+        : tagged(response, body, tagResponseBody)
+    }
+    headers = withStaticHeaderInit(overrides, statics!)
+  }
+  const jsonCtHeaders = statics === undefined ? JSON_CT_HEADERS : statics.jsonHeaders
   if (status === 204 || status === 205 || status === 304) {
     return ownedBy(
       new Response(null, headers === undefined ? { status } : { status, headers }),

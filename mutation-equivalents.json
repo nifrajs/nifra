@@ -1064,7 +1064,7 @@
     },
     {
       "op": "delete statement",
-      "fn": "sync",
+      "fn": "freshen",
       "code": "stateVisitor = visitor",
       "from": "stateVisitor = visitor",
       "reason": "Before a new state is published, repeating the stale-handle reset only advances the discarded generation and assigns the same pending state. setState stamps the visitor before it publishes."

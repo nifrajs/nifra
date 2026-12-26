@@ -543,3 +543,96 @@ describe("response header views", () => {
     ])
   })
 })
+
+test("an undefined c.set value leaves the declared header in place", async () => {
+  const app = server()
+    .responseHeaders(DECLARED)
+    .get("/unset", (c) => {
+      // An untyped handler can write `undefined`, which the record type does not allow.
+      Object.assign(c.set.headers, { "x-frame-options": undefined })
+      c.set.headers["x-own"] = "1"
+      return { ok: true }
+    })
+  const response = await app.fetch(new Request("http://localhost/unset"))
+  expect(response.headers.get("x-frame-options")).toBe("DENY")
+  expect(response.headers.get("x-own")).toBe("1")
+})
+
+test("a body hook over c.set and declared headers sees the text and keeps all of them", async () => {
+  const seen: unknown[] = []
+  const app = server()
+    .responseHeaders(DECLARED)
+    .use(responseObserver())
+    .onResponseBody((body, headers) => {
+      seen.push(body)
+      headers.set("x-seen", "1")
+      return undefined
+    })
+    .get("/own", (c) => {
+      c.set.headers["X-Frame-Options"] = "SAMEORIGIN"
+      c.set.headers["x-own"] = "1"
+      return { ok: true }
+    })
+  const response = await app.fetch(new Request("http://localhost/own"))
+  expect(seen).toEqual(['{"ok":true}'])
+  expect(await response.text()).toBe('{"ok":true}')
+  expect(Object.fromEntries(response.headers)).toEqual({
+    ...DECLARED,
+    "content-type": "application/json;charset=utf-8",
+    "x-frame-options": "SAMEORIGIN",
+    "x-own": "1",
+    "x-seen": "1",
+  })
+})
+
+test("c.set headers are read once, before the result is serialized", async () => {
+  let reads = 0
+  const handler = (c: { set: { headers: Record<string, string> } }) => {
+    Object.defineProperty(c.set.headers, "x-read", {
+      enumerable: true,
+      get: () => String(++reads),
+    })
+    c.set.headers["x-own"] = "before"
+    return {
+      toJSON() {
+        c.set.headers["x-own"] = "after"
+        return { ok: true }
+      },
+    }
+  }
+  const plain = server().responseHeaders(DECLARED).get("/", handler)
+  const hooked = server()
+    .responseHeaders(DECLARED)
+    .use(responseObserver())
+    .onResponseBody(() => undefined)
+    .get("/", handler)
+  for (const app of [plain, hooked]) {
+    reads = 0
+    const response = await app.fetch(new Request("http://localhost/"))
+    expect(response.headers.get("x-own")).toBe("before")
+    expect(response.headers.get("x-read")).toBe("1")
+    expect(await response.json()).toEqual({ ok: true })
+  }
+})
+
+test("a status written by a header getter is the one sent", async () => {
+  for (const status of [201, 204]) {
+    const app = server()
+      .responseHeaders(DECLARED)
+      .get("/", (c) => {
+        Object.defineProperty(c.set.headers, "x-late", {
+          enumerable: true,
+          get: () => {
+            c.set.status = status
+            return "1"
+          },
+        })
+        return { ok: true }
+      })
+    const response = await app.fetch(new Request("http://localhost/"))
+    expect(response.status).toBe(status)
+    expect(response.headers.get("x-late")).toBe("1")
+    expect(response.headers.get("x-frame-options")).toBe("DENY")
+    expect(await response.text()).toBe(status === 204 ? "" : '{"ok":true}')
+  }
+})

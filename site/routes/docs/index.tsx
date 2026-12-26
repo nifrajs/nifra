@@ -8,20 +8,23 @@ export const meta = docsMeta(
   "Get started with Nifra: typed backend, agentic UI, bounded agent runs, full-stack SSR, and portable deployment.",
 )
 
-const HELLO = `import { server } from "@nifrajs/core/server"
+const HELLO = `// backend/app.ts
+import { server } from "@nifrajs/core/server"
 
-server()
+export const backend = server()
   .get("/", () => ({ hello: "world" }))
   .get("/users/:id", (c) => ({ id: c.params.id }))
-  .listen(3000)`
+
+if (import.meta.main) backend.listen(3000)`
 
 const CLIENT = `import { client } from "@nifrajs/client"
-import type { app } from "./server"
+import type { backend } from "./backend/app"
 
 // The client infers the server's types - no codegen. Never throws: { data, error }.
-const api = client<typeof app>("http://localhost:3000")
-const { data, error } = await api.users({ id: "7" }).get()
-//      ^? { id: string } | undefined`
+export function getUser(origin = "http://localhost:3000") {
+  const api = client<typeof backend>(origin)
+  return api.users({ id: "7" }).get()
+}`
 
 const LOADER = `// routes/index.backend.ts - the loader runs on the server (in-process during SSR, no network),
 // fully typed against your contract. This file never reaches the browser.
@@ -102,7 +105,7 @@ bun run dev`}</code>
       <p>
         Chainable and fully type-inferred. This is a complete app: <code>@nifrajs/core</code> alone is a
         production backend (routing, validation, middleware, auth, WebSockets). Run it on Bun with{" "}
-        <code>.listen()</code>:
+        <code>bun backend/app.ts</code>.
       </p>
       <CodeBlock code={HELLO} />
 

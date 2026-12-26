@@ -69,15 +69,17 @@ scaffold above is not required for a backend-only app.
 
 Chainable and fully type-inferred. This is a complete app: `@nifrajs/core` alone is a
 production backend (routing, validation, middleware, auth, WebSockets). Run it on Bun with
-`.listen()`:
+`bun backend/app.ts`.
 
 ```ts
+// backend/app.ts
 import { server } from "@nifrajs/core/server"
 
-server()
+export const backend = server()
   .get("/", () => ({ hello: "world" }))
   .get("/users/:id", (c) => ({ id: c.params.id }))
-  .listen(3000)
+
+if (import.meta.main) backend.listen(3000)
 ```
 
 ### An end-to-end-typed client
@@ -90,12 +92,13 @@ separate frontend; the full-stack template already includes it.
 
 ```ts
 import { client } from "@nifrajs/client"
-import type { app } from "./server"
+import type { backend } from "./backend/app"
 
 // The client infers the server's types - no codegen. Never throws: { data, error }.
-const api = client<typeof app>("http://localhost:3000")
-const { data, error } = await api.users({ id: "7" }).get()
-//      ^? { id: string } | undefined
+export function getUser(origin = "http://localhost:3000") {
+  const api = client<typeof backend>(origin)
+  return api.users({ id: "7" }).get()
+}
 ```
 
 ### Loaders & the full stack
@@ -1180,17 +1183,20 @@ and `c.query` are the _validated_ types, and a bad request gets a structured
 `422` automatically. Path params (`:id`) are typed from the pattern.
 
 ```ts
-// doc-check: skip - uses the third-party `zod` schema lib (any Standard Schema works); install it to run this.
+// server.ts - install zod for this example.
 import { server } from "@nifrajs/core/server"
 import { z } from "zod"   // any Standard Schema works: zod, valibot, arktype…
 
 export const app = server()
   .get("/users/:id", (c) => ({ id: c.params.id }))                 // c.params is typed from the path
+  .get("/users/:id/posts/:postId", (c) => ({ postId: c.params.postId }))
+  .get("/files/:name.json", (c) => ({ name: c.params.name }))
   .post("/users", { body: z.object({ name: z.string().min(1) }) }, // body validated at the boundary
     (c) => ({ created: c.body.name }))                             // c.body is the validated type
   .get("/search", { query: z.object({ page: z.string() }) },       // query validated too
     (c) => ({ page: c.query.page }))
-  .listen(3000)
+
+if (import.meta.main) app.listen(3000)
 ```
 
 A route is chosen for the path a URL parser resolves the request to, on every runtime.
@@ -1777,13 +1783,15 @@ import { client } from "@nifrajs/client"
 import type { app } from "./server"
 
 // Infers the server's types directly - no codegen, no schema duplication.
-const api = client<typeof app>("https://api.example.com")
-
-const { data } = await api.users({ id: "1" }).get()         // path param → /users/1
-await api.users.post({ name: "Ada" })                       // POST body
-await api.search.get({ query: { page: "3" } })              // query string
-await api.users({ id: "1" }).posts({ postId: "2" }).get()   // nested params
-await api.files("report.json").get()                        // /files/:name.json → the segment as sent
+export async function examples(origin: string) {
+  const api = client<typeof app>(origin)
+  const user = await api.users({ id: "1" }).get()
+  const created = await api.users.post({ name: "Ada" })
+  const search = await api.search.get({ query: { page: "3" } })
+  const post = await api.users({ id: "1" }).posts({ postId: "2" }).get()
+  const file = await api.files("report.json").get() // /files/:name.json
+  return { user, created, search, post, file }
+}
 ```
 
 **Chain the routes the client calls.** Each registration returns a new type that records
@@ -5045,12 +5053,11 @@ the `t` of `@nifrajs/schema/form` - the same builder as
 takes no uploads ships none of this.
 
 ```ts
+// listings.ts
 import { server } from "@nifrajs/core/server"
 import { t } from "@nifrajs/schema/form"
 
-const app = server()
-
-app.post(
+export const app = server().post(
   "/listings",
   {
     body: t.form(
@@ -5097,19 +5104,16 @@ The typed client needs nothing extra: a body that holds a `File` or `Blob`
 goes out as a form.
 
 ```ts
-// doc-check: skip - fragment: `app` is the server above; `input` is a file input on your page.
+// upload.ts
 import { client } from "@nifrajs/client"
+import type { app } from "./listings"
 
-const api = client<typeof app>("https://api.example.com")
-const files = [...(input.files ?? [])]
-
-// A body that holds a File is sent as multipart/form-data. The call is typed like any other.
-const { data, error } = await api.listings.post({
-  title: "Two rooms by the park",
-  price: 1200,
-  cover: files[0],
-  photos: files.slice(1),
-})
+export function upload(files: File[], origin = "") {
+  const [cover, ...photos] = files
+  if (!cover) throw new Error("Choose a cover photo")
+  const api = client<typeof app>(origin)
+  return api.listings.post({ title: "Two rooms by the park", price: 1200, cover, photos })
+}
 ```
 
 Bringing your own validator? `multipartBody` marks any Standard Schema as a form body
@@ -7045,10 +7049,9 @@ routes yourself, or use a catch-all dispatcher that resolves
 ` unlocalizePathname` to an explicit page registry, for example:
 
 ```ts
-// doc-check: skip - imports the app's own routing module and generated route types.
 // routes/[...path].backend.ts, paired with routes/[...path].tsx rendering props.data.page.
 // A root catch-all receives /about, /fr/a-propos and /de/ueber-uns; it needs at least one segment.
-import { notFound, redirect } from "@nifrajs/web"
+import { notFound, rawHref, redirect } from "@nifrajs/web"
 import { t } from "@nifrajs/schema"
 import { urls } from "../shared/i18n"
 import type { Route } from "./+types/[...path]"
@@ -7059,7 +7062,7 @@ export function loader({ request }: Route.LoaderArgs) {
   const { pathname, search } = new URL(request.url)
   const match = urls.matchSegment(urls.getPathLocale(pathname), pathname + search)
   if (match.kind === "not-found") notFound()
-  if (match.kind === "redirect") return redirect(match.location, { status: 308 })
+  if (match.kind === "redirect") return redirect(rawHref(match.location), { status: 308 })
   const canonical = urls.unlocalizePathname(pathname).pathname.replace(/\/$/, "") || "/"
   const page = pages.get(canonical)
   if (!page) notFound() // Includes unknown and draft-prefixed paths: never dispatch arbitrary input.
@@ -7100,7 +7103,6 @@ when the default is unprefixed) is a 308 to the canonical URL. The guard middlew
 then only needed for checks of your own.
 
 ```ts
-// doc-check: skip - imports the app's own routing module.
 // backend/framework.ts - nifra dev, nifra build and the generated server entry read it from here.
 import { urls } from "../shared/i18n"
 
@@ -10756,7 +10758,9 @@ export const backend = server()
     // validated body; runs the same whether called in-process (a loader) or over HTTP (a client fetch)
     return { applied: 12, nextCursor: c.body.cursor }
   })
-  .get("/api/me", (c) => ({ id: c.cookies.session ?? null }))
+  .get("/api/me", () => ({ id: null })) // Guest. For signed-in users, return the verified user's id.
+
+export type Backend = typeof backend
 ```
 
 ### ctx.api - the in-process loader client
@@ -10995,14 +10999,13 @@ With the routes mounted, a client island or component hits them with the same ty
 `client<typeof backend>` - same-origin, no separate API server.
 
 ```ts
-// doc-check: skip - imports your backend/app.ts (the BACKEND sample above).
 // frontend/sync.ts - browser code hits the mounted HTTP routes with the typed client.
 // A type-only import of the backend is allowed anywhere: it is erased before bundling.
 import { client } from "@nifrajs/client"
 import type { Backend } from "../backend/app"
 
-const api = client<Backend>("") // same-origin: /api/sync is served by createWebApp's mount
-export async function runSync(cursor: string) {
+export async function runSync(cursor: string, origin = "") {
+  const api = client<Backend>(origin) // Defaults to the browser's origin.
   const { data, error } = await api.api.sync.post({ cursor })
   return error ? { applied: 0 } : data
 }
@@ -12180,22 +12183,27 @@ sends the header, and what to replay is your service's to decide.
 
 ### The TypeScript client
 
+Save the server as `control.ts`. Pass its trusted origin, the token and a render
+callback to `startTurn`. Call `close()` on the returned subscription when done.
+
 ```ts
-// doc-check: skip - fragment: app is the control server above, imported from its module.
+// client.ts
 import { client } from "@nifrajs/client"
+import type { app } from "./control"
 
-const api = client<typeof app>("http://127.0.0.1:4100", {
-  headers: { authorization: `Bearer ${token}` },
-})
+export async function startTurn(origin: string, token: string, render: (seq: number, text: string) => void) {
+  const api = client<typeof app>(origin, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  const session = await api.session.create.post({ cwd: "/work/repo" })
+  if (!session.ok) throw new Error(`create failed: ${session.status}`)
+  const turn = await api.turn.send.post({ sessionId: session.data.id, message: "Hello" })
+  if (!turn.ok) throw new Error(`send failed: ${turn.status}`)
 
-const session = await api.session.create.post({ cwd: "/work/repo" })
-if (!session.ok) throw new Error(`create failed: ${session.status}`)
-
-const subscription = api.turn.events.subscribe((event) => render(event.seq, event.text ?? ""), {
-  query: { turnId },
-  // After a dropped connection the client reconnects and sends Last-Event-ID itself.
-})
-// subscription.close() ends it.
+  return api.turn.events.subscribe((event) => render(event.seq, event.text ?? ""), {
+    query: { turnId: turn.data.turnId },
+  })
+}
 ```
 
 Every call is typed from the server's routes, with no generated code. A call returns a
@@ -18295,13 +18303,11 @@ backend change that breaks a call is a compile error on the frontend.
 import { client } from "@nifrajs/client"
 import type { app } from "./server"   // a TYPE import - server code never ships to the client
 
-const api = client<typeof app>("https://api.example.com")
-
-const res = await api.users({ id: "42" }).get()   // path + params autocomplete, no codegen
-if (res.ok) {
-  res.data.name        // typed from the route's response schema
-} else {
-  res.error            // client-call failures are returned, never thrown
+export async function userName(origin: string) {
+  const api = client<typeof app>(origin)
+  const res = await api.users({ id: "42" }).get()
+  if (res.ok) return res.data.name // typed from the route's response schema
+  return undefined
 }
 ```
 

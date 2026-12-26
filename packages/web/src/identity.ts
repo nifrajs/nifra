@@ -26,7 +26,13 @@ const listenersOf = (): Listeners => {
   return listeners as Listeners
 }
 
+const CHANGES = "nifra.identity.changes"
+
+/** How many visitor changes this document has heard, for a holder that keeps no listener. */
+export const identityChanges = (): number => Reflect.get(globalThis, Symbol.for(CHANGES)) ?? 0
+
 const dispatchIdentityChange = (): void => {
+  Reflect.set(globalThis, Symbol.for(CHANGES), identityChanges() + 1)
   const errors: unknown[] = []
   for (const listener of [...listenersOf()]) {
     try {

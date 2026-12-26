@@ -30,8 +30,7 @@ urls.localizePathname("/guides/setup", "ur", { fallback: "default" }) // "/guide
 urls.localesOf("/hi/guides/setup") // ["en", "hi"]
 locales.chain("hi") // ["hi", "en"] - the catalog fallback order`
 
-const REGISTER_ROUTING = `// doc-check: skip - imports the app's own routing module.
-// backend/framework.ts - nifra dev, nifra build and the generated server entry read it from here.
+const REGISTER_ROUTING = `// backend/framework.ts - nifra dev, nifra build and the generated server entry read it from here.
 import { urls } from "../shared/i18n"
 
 export const i18n = urls`
@@ -96,10 +95,9 @@ urls.unlocalizePathname("/de/ueber-uns") // { locale: "de", pathname: "/about" }
 urls.alternates("/fr/a-propos").canonical // "/fr/a-propos"
 urls.staticPathnames() // ["/about", "/fr/a-propos", "/de/ueber-uns", "/contact", "/fr/contactez-nous"]`
 
-const TRANSLATED_DISPATCH = `// doc-check: skip - imports the app's own routing module and generated route types.
-// routes/[...path].backend.ts, paired with routes/[...path].tsx rendering props.data.page.
+const TRANSLATED_DISPATCH = `// routes/[...path].backend.ts, paired with routes/[...path].tsx rendering props.data.page.
 // A root catch-all receives /about, /fr/a-propos and /de/ueber-uns; it needs at least one segment.
-import { notFound, redirect } from "@nifrajs/web"
+import { notFound, rawHref, redirect } from "@nifrajs/web"
 import { t } from "@nifrajs/schema"
 import { urls } from "../shared/i18n"
 import type { Route } from "./+types/[...path]"
@@ -110,7 +108,7 @@ export function loader({ request }: Route.LoaderArgs) {
   const { pathname, search } = new URL(request.url)
   const match = urls.matchSegment(urls.getPathLocale(pathname), pathname + search)
   if (match.kind === "not-found") notFound()
-  if (match.kind === "redirect") return redirect(match.location, { status: 308 })
+  if (match.kind === "redirect") return redirect(rawHref(match.location), { status: 308 })
   const canonical = urls.unlocalizePathname(pathname).pathname.replace(/\\/$/, "") || "/"
   const page = pages.get(canonical)
   if (!page) notFound() // Includes unknown and draft-prefixed paths: never dispatch arbitrary input.
