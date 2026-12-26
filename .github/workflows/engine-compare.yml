@@ -1,15 +1,20 @@
 name: Engine compare
 
-# x86: the forked httparse against upstream by instruction count, then the engine with it against
-# main on the ranked routes, with morojs-engine and apex.
+# x86: the engine's direct static-route path against main on the ranked routes, with
+# morojs-engine and apex.
 on:
   workflow_dispatch:
     inputs:
       rounds:
         description: Rotations per route
         type: number
-        default: 10
-      profile:
+        default: 20
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
         description: Also run the server comparison
         type: boolean
         default: true
@@ -30,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: perf/engine-httparse-fork
+          ref: perf/engine-direct-static
           persist-credentials: false
 
       - name: Weaken the length check before a block load
@@ -68,7 +73,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: perf/engine-httparse-fork
+          ref: perf/engine-direct-static
           persist-credentials: false
 
       - name: Count instructions and time per parse
@@ -106,12 +111,11 @@ jobs:
           if-no-files-found: error
 
   profile:
-    if: ${{ inputs.profile && !inputs.control }}
     name: static route profile
     runs-on: ubuntu-26.04
     timeout-minutes: 100
     env:
-      ROUNDS: ${{ inputs.rounds || '10' }}
+      ROUNDS: ${{ inputs.rounds || '20' }}
       UPSTREAM: https://raw.githubusercontent.com/the-benchmarker/web-frameworks/26106b6537a5e64e56221a2b8a62b327e6bfd0fc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -126,7 +130,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: perf/engine-httparse-fork
+          ref: perf/engine-direct-static
           path: addon-branch
           persist-credentials: false
 
@@ -175,7 +179,7 @@ jobs:
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: |
           set -euo pipefail
-          for name in main:addon-src fork:addon-branch; do
+          for name in main:addon-src direct:addon-branch; do
             dir="${name#*:}/native/nifra-engine"
             cargo build --release --locked -p nifra-napi --manifest-path "$dir/Cargo.toml"
             cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_${name%:*}.node"
@@ -198,7 +202,7 @@ jobs:
 
       - name: Profile
         run: |
-          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_FORK="$RUNNER_TEMP/nifra_fork.node" \
+          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_DIRECT="$RUNNER_TEMP/nifra_direct.node" \
             node bench/profiling/static-profile.mjs
 
       - name: Summary

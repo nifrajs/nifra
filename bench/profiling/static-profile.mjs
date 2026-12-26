@@ -17,7 +17,7 @@ const nifra = (addon) => ({
 })
 const SERVERS = {
   main: nifra(process.env.ADDON_MAIN),
-  fork: nifra(process.env.ADDON_FORK),
+  direct: nifra(process.env.ADDON_DIRECT),
   moro: { app: "moro", cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
   apex: { app: "apex", cmd: ["./simple"], env: {} },
 }
@@ -218,7 +218,7 @@ for (const route of ROUTES) {
 }
 writeFileSync(join(OUT, "breakdown.json"), JSON.stringify(breakdown, null, 1))
 lines.push("", "CPU per request against another target, paired by round: median ratio (rounds lower / rounds).", "",
-  "| route | fork / main | fork / moro | fork / apex | main / moro |",
+  "| route | direct / main | direct / moro | direct / apex | main / moro |",
   "|---|---|---|---|---|")
 for (const route of [...ROUTES, ...OTHER]) {
   const cell = (a, b) => {
@@ -228,7 +228,7 @@ for (const route of [...ROUTES, ...OTHER]) {
     return `${median(ratios).toFixed(3)} (${ratios.filter((x) => x < 1).length}/${ratios.length})`
   }
   lines.push(
-    `| ${route.name} | ${cell("fork", "main")} | ${cell("fork", "moro")} | ${cell("fork", "apex")} | ${cell("main", "moro")} |`,
+    `| ${route.name} | ${cell("direct", "main")} | ${cell("direct", "moro")} | ${cell("direct", "apex")} | ${cell("main", "moro")} |`,
   )
 }
 for (const route of ROUTES) {
