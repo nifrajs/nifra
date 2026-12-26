@@ -41,12 +41,6 @@ jobs:
           path: addon-src
           persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: perf/engine-release-pgo
-          path: pgo-src
-          persist-credentials: false
-
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
@@ -107,6 +101,16 @@ jobs:
           mkdir -p apps/hyper
           cp hyper-target/release/server apps/hyper/hyper-server
 
+      - name: Build main's packages and install them into the nifra app
+        working-directory: addon-src
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          bun run build
+          bun run --filter '@nifrajs/node-engine' build
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          node "$GITHUB_WORKSPACE/bench/pack-main.mjs" . "$RUNNER_TEMP/apps/nifra" "$RUNNER_TEMP/tarballs"
+
       - name: Build the addons with symbols
         env:
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -117,7 +121,7 @@ jobs:
           cp addon-src/native/nifra-engine/target/release/libnifra_napi.so "$RUNNER_TEMP/nifra_main.node"
 
       - name: Build the PGO addon
-        working-directory: pgo-src
+        working-directory: addon-src
         env:
           CARGO_PROFILE_RELEASE_STRIP: none
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
@@ -125,11 +129,6 @@ jobs:
         run: |
           set -euo pipefail
           rustup component add llvm-tools-preview
-          bun install --frozen-lockfile
-          bun run build
-          bun run --filter '@nifrajs/node-engine' build
-          # The release PGO branch must carry main's engine sources.
-          git diff --no-index --stat ../addon-src/native/nifra-engine/crates native/nifra-engine/crates
           native/nifra-engine/scripts/build-pgo.sh "node scripts/pgo-workload.mjs"
           cp native/nifra-engine/target/pgo/nifra_napi.node "$RUNNER_TEMP/nifra_pgo.node"
 
@@ -152,7 +151,7 @@ jobs:
         run: |
           mkdir -p bench-out
           {
-            printf 'run_id=%s\nmain=%s\nbranch=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)" "$(git -C pgo-src rev-parse HEAD)"
+            printf 'run_id=%s\nmain=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)"
             date -u +%FT%TZ
             node --version
             rustc --version
