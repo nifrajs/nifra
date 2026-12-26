@@ -11,7 +11,7 @@
  * + navigation use the path cache; component-level interactive data (search, infinite scroll, polling)
  * uses this arbitrary-keyed query cache. The two coexist.
  */
-import { documentEpoch, onIdentityChange } from "./identity.ts"
+import { documentEpoch, identityChanges, onIdentityChange } from "./identity.ts"
 import { adoptClient, type LiveQuery, querySeam } from "./internal/query-seam.ts"
 
 /** A query's lifecycle status. `pending` = no data yet; `success`/`error` once it has settled once. */
@@ -352,6 +352,10 @@ function successState<T>(data: T, updatedAt: number): QueryState<T> {
   return { status: "success", data, error: undefined, isFetching: false, updatedAt }
 }
 
+// A server that rotates the epoch on every response looks like a sign-in per load, so this bounds the
+// rounds of reloads for changes that follow each other with a reload still in flight.
+const MAX_RELOAD_ROUNDS = 5
+
 export function createQueryClient(options: QueryClientOptions): QueryClient {
   const { now } = options
   const defaultStaleTime = options.staleTime ?? 0
@@ -533,10 +537,14 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       },
     }
     let stateVisitor = visitor
-    const sync = (): void => {
-      checkEpoch()
+    // A change empties only cached entries, so a handle kept past eviction empties itself here.
+    const freshen = (): void => {
       if (stateVisitor !== visitor) resetEntry(entry)
       stateVisitor = visitor
+    }
+    const sync = (): void => {
+      checkEpoch()
+      freshen()
     }
     const emit = (): void => {
       // Iterate the live set - no per-emit copy (the common case is 0-1 subscribers). Contract: a
@@ -549,6 +557,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       entry.invalidated || now() - entry.state.updatedAt >= entry.staleTime
 
     const runEntry = (force: boolean, forChange = false): Promise<unknown> => {
+      freshen()
       // Dedup - but join the in-flight fetch ONLY when it belongs to the current generation. An
       // `invalidateQueries` bumps `generation`, so a fetch that started *before* the invalidation is
       // superseded and must NOT satisfy this call (its data is pre-mutation); fall through and kick a
@@ -595,7 +604,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
           }
           throw error
         } finally {
-          if (forChange) reloading--
+          if (forChange && --reloading === 0) rounds = 0
           // Clear the slot only if no newer fetch took ownership. A later generation's fetch
           // overwrites `entry.promiseGen`, so `promiseGen === gen` means we're still the current
           // in-flight fetch; if it differs, the fetch that superseded us owns `entry.promise` now.
@@ -923,6 +932,8 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       build: () => Promise<InfiniteData<T, P>>,
       forChange = false,
     ): Promise<InfiniteData<T, P>> => {
+      // As `freshen` does for a plain entry: a reload must not start from another visitor's pages.
+      if (stateVisitor !== visitor) entry.reset(false)
       if (promise !== undefined) return promise
       const gen = ++generation
       const seen = visitor
@@ -963,7 +974,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
           }
           throw error
         } finally {
-          if (forChange) reloading--
+          if (forChange && --reloading === 0) rounds = 0
           if (gen === generation) promise = undefined
         }
       })()
@@ -1119,9 +1130,8 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
   // that starts tells their subscribers. One a read started since is joined, and told them already.
   // The refetches for a change seen at a read are counted while they run; those for `clear()` hear a
   // change as any load does.
-  const forget = (forChange: boolean, last = false): (() => void) => {
+  const forget = (forChange: boolean): (() => void) => {
     visitor++
-    if (last) lastFor = visitor
     seeded.clear()
     const mounted: (() => void)[] = []
     // Entries stay, emptied: a handle kept past its last subscriber, or a call loading again into one,
@@ -1141,24 +1151,26 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     forget(false)()
   }
   // A new identity epoch cookie: what the client holds was loaded for the previous visitor. Reads run
-  // while a component renders, so the data goes at once and mounted queries hear once it is over. A
-  // new epoch while the reloads for a change run is another change, whose reloads take any epoch
-  // during them as theirs: a server that rotates it on every response costs two reloads, never a loop.
+  // while a component renders, so the data goes at once and mounted queries hear once it is over.
+  // Past the last round a new epoch is taken as the reloads' own, or they would never stop.
   let epoch = documentEpoch()
-  // One count per visitor change, the reloads for one still in flight, and the change whose reloads
-  // take a new epoch as their own.
+  // One count per visitor change, the reloads for one still in flight, and the rounds started since
+  // none was.
   let visitor = 0
   let reloading = 0
-  let lastFor = -1
+  let rounds = 0
   const checkEpoch = (): void => {
     const current = documentEpoch()
     if (current === epoch) return
     epoch = current
-    if (reloading === 0 || lastFor !== visitor) queueMicrotask(forget(true, reloading > 0))
+    if (reloading === 0) rounds = 0
+    if (rounds === MAX_RELOAD_ROUNDS) return
+    rounds++
+    queueMicrotask(forget(true))
   }
-  // A load that lands hears a new epoch as a read would, unless it reloads for that last change.
+  // A load that lands hears a new epoch as a read would, unless it is a reload of the last round.
   const landed = (forChange: boolean, seen: number): void => {
-    if (forChange && seen === lastFor) epoch = documentEpoch()
+    if (forChange && seen === visitor && rounds === MAX_RELOAD_ROUNDS) epoch = documentEpoch()
     else checkEpoch()
   }
 
@@ -1220,6 +1232,7 @@ export interface MutationContext {
 
 /** A standalone mutation store: subscribe to its state, fire `mutate`, `reset` back to idle. */
 export interface MutationHandle<TData, TVariables> {
+  /** The current state. It reads as idle once the visitor it was published to has changed. */
   snapshot: () => MutationState<TData, TVariables>
   subscribe: (listener: () => void) => () => void
   /** Run the mutation. Resolves to the data (and runs onSuccess/onSettled) or rejects (onError/onSettled);
@@ -1280,15 +1293,19 @@ export function createMutation<TData, TVariables>(
   const active = new Set<MutationFlight>()
   let stopIdentityWatch: (() => void) | undefined
   let identityEpoch = documentEpoch()
+  // Who the state on hand was published to. A settled one may outlive every listener.
+  const viewer = (): string => `${identityChanges()} ${documentEpoch()}`
+  let shownTo = viewer()
   const emit = (): void => {
     for (const l of listeners) l()
   }
   const setState = (next: MutationState<TData, TVariables>): void => {
+    shownTo = viewer()
     state = Object.freeze(next)
     emit()
   }
   const stopWatchingWhenIdle = (): void => {
-    if (active.size !== 0) return
+    if (active.size !== 0 || listeners.size !== 0) return
     stopIdentityWatch?.()
     stopIdentityWatch = undefined
   }
@@ -1310,11 +1327,25 @@ export function createMutation<TData, TVariables>(
     stopWatchingWhenIdle()
   }
   return {
-    snapshot: () => state,
+    snapshot: () => {
+      if (state.status !== "idle" && shownTo !== viewer()) {
+        // A render reads this: empty it now, and cancel what is in flight once the render is over.
+        // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The idle mutation state carries no generic data or variables, only undefined payloads.
+        state = IDLE_MUTATION as MutationState<TData, TVariables>
+        // A `mutate()` in between has cancelled already, and its own call must survive this one.
+        if (active.size !== 0)
+          queueMicrotask(() => {
+            if (documentEpoch() !== identityEpoch) cancel()
+          })
+      }
+      return state
+    },
     subscribe: (listener) => {
       listeners.add(listener)
+      watchIdentity()
       return () => {
         listeners.delete(listener)
+        stopWatchingWhenIdle()
       }
     },
     rebind: (nextFn, nextCallbacks) => {

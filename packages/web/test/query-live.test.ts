@@ -632,7 +632,7 @@ test("a held handle's read after a new epoch shows the fetch it starts, which th
   })
 })
 
-test("a new epoch while a change's reloads run loads them once more, and one after that is theirs", async () => {
+test("a new epoch while a change's reloads run loads them again, five rounds, and one after that is theirs", async () => {
   await withEpoch(async (rotate) => {
     const c = createQueryClient({ now: () => 0 })
     const g = gated()
@@ -645,41 +645,44 @@ test("a new epoch while a change's reloads run loads them once more, and one aft
     g.resolve(0, "first")
     pages.resolve(0, "first")
     await flush()
-    await rotate("two")
+    await rotate("1")
     one.snapshot()
     await flush()
     expect([g.calls(), pages.calls()]).toEqual([2, 2])
-    // Another tab's sign-in lands while the reloads run.
-    await rotate("three")
-    g.resolve(1, "second")
-    pages.resolve(1, "second")
-    await flush()
-    expect([g.calls(), pages.calls(), one.snapshot().status, feed.snapshot().status]).toEqual([
-      3,
-      3,
-      "pending",
-      "pending",
-    ])
-    await rotate("four")
-    g.resolve(2, "third")
-    pages.resolve(2, "third")
+    // Another tab's sign-in lands while each round runs: what it asked for is never shown.
+    for (let round = 2; round <= 5; round++) {
+      await rotate(String(round))
+      g.resolve(round - 1, "stale")
+      pages.resolve(round - 1, "stale")
+      await flush()
+      expect([g.calls(), pages.calls(), one.snapshot().status, feed.snapshot().status]).toEqual([
+        round + 1,
+        round + 1,
+        "pending",
+        "pending",
+      ])
+    }
+    // A sixth looks like a server that rotates on every response, so the last round publishes.
+    await rotate("6")
+    g.resolve(5, "third")
+    pages.resolve(5, "third")
     await flush()
     expect([one.snapshot().data, feed.snapshot().data?.pages, g.calls(), pages.calls()]).toEqual([
       "third",
       ["third"],
-      3,
-      3,
+      6,
+      6,
     ])
 
     // Once those reloads settle, a later visitor change starts a new pair instead of being
     // mistaken for the epoch already covered by the in-flight reloads.
-    await rotate("five")
+    await rotate("7")
     one.snapshot()
     feed.snapshot()
     await flush()
-    expect([g.calls(), pages.calls()]).toEqual([4, 4])
-    g.resolve(3, "fourth")
-    pages.resolve(3, "fourth")
+    expect([g.calls(), pages.calls()]).toEqual([7, 7])
+    g.resolve(6, "fourth")
+    pages.resolve(6, "fourth")
     await flush()
     expect([one.snapshot().data, feed.snapshot().data?.pages]).toEqual(["fourth", ["fourth"]])
     for (const off of offs) off()
