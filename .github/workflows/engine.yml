@@ -110,6 +110,11 @@ jobs:
         run: cargo test --workspace --locked
         working-directory: native/nifra-engine
 
+      # Outside the workspace, so its lints stay off third-party code. Holds the fork's own tests.
+      - name: Test the forked HTTP parser
+        run: cargo test --manifest-path vendor/httparse/Cargo.toml --locked
+        working-directory: native/nifra-engine
+
       # The crate tests run a short pass; this one is long, with overflow checks on.
       - name: Fuzz the parsers
         if: matrix.leg == 'linux-epoll'
@@ -206,6 +211,20 @@ jobs:
               node --test --test-timeout=180000 packages/node-engine/test-node/*.test.ts packages/node-engine/test-node/blackbox/*.test.mjs packages/node-engine/test/rust-runtime.test.mjs
             echo "::endgroup::"
           done
+
+      # The Node tests above hand the parser large buffers, where a load past a request stays inside
+      # the allocation. These give every head a buffer of its exact length.
+      - name: Test the HTTP parser's bounds under AddressSanitizer
+        env:
+          CC: clang
+          RUSTC_BOOTSTRAP: "1"
+          RUSTFLAGS: "-Zsanitizer=address -Clinker=clang"
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: |
+          cargo test --release --locked --target x86_64-unknown-linux-gnu -p nifra-http --test httparse_differential
+          cargo test --release --locked --target x86_64-unknown-linux-gnu --manifest-path vendor/httparse/Cargo.toml --lib --tests
+        working-directory: native/nifra-engine
 
   websocket-conformance:
     # The longest job: main pushes and manual runs only.

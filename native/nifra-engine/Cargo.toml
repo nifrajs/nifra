@@ -11,7 +11,7 @@ members = [
   "crates/nifra-ui-macro",
   "crates/nifra-ui-ssr",
 ]
-exclude = ["fuzz"]
+exclude = ["fuzz", "vendor/httparse"]
 
 [workspace.package]
 version = "0.1.0"
@@ -33,7 +33,7 @@ brotli = "9"
 bytes = "1"
 fastwebsockets = "0.10"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
-httparse = "1.9"
+httparse = { package = "nifra-httparse", path = "vendor/httparse" }
 itoa = "1"
 libc = "0.2"
 memchr = "2"

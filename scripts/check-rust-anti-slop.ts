@@ -70,7 +70,16 @@ const BLANKET_ALLOW_TARGETS = new Set([
   "clippy::suspicious",
 ])
 
-const SKIP_PATH_SEGMENTS = new Set(["target", "node_modules", "dist", ".git", "tests", "benches"])
+// `vendor` holds third-party source kept close to upstream.
+const SKIP_PATH_SEGMENTS = new Set([
+  "target",
+  "node_modules",
+  "dist",
+  ".git",
+  "tests",
+  "benches",
+  "vendor",
+])
 
 function isExcludedRustPath(relPath: string): boolean {
   const parts = relPath.split("/")

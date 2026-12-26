@@ -1,0 +1,2 @@
+# Third-party source keeps its upstream layout, so changes to it stay easy to merge.
+disable_all_formatting = true

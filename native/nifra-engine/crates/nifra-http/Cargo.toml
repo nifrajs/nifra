@@ -14,5 +14,9 @@ itoa.workspace = true
 memchr.workspace = true
 zstd = "0.13"
 
+# The crates.io parser the vendored fork is compared against.
+[dev-dependencies]
+upstream = { package = "httparse", version = "=1.10.1" }
+
 [lints]
 workspace = true
