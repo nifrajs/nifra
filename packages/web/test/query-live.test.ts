@@ -632,7 +632,7 @@ test("a held handle's read after a new epoch shows the fetch it starts, which th
   })
 })
 
-test("a new epoch while a change's reloads run loads them again, five rounds, and one after that is theirs", async () => {
+test("a new epoch while a change's reloads run loads them again, three rounds, and one after that is theirs", async () => {
   await withEpoch(async (rotate) => {
     const c = createQueryClient({ now: () => 0 })
     const g = gated()
@@ -650,7 +650,7 @@ test("a new epoch while a change's reloads run loads them again, five rounds, an
     await flush()
     expect([g.calls(), pages.calls()]).toEqual([2, 2])
     // Another tab's sign-in lands while each round runs: what it asked for is never shown.
-    for (let round = 2; round <= 5; round++) {
+    for (let round = 2; round <= 3; round++) {
       await rotate(String(round))
       g.resolve(round - 1, "stale")
       pages.resolve(round - 1, "stale")
@@ -662,27 +662,27 @@ test("a new epoch while a change's reloads run loads them again, five rounds, an
         "pending",
       ])
     }
-    // A sixth looks like a server that rotates on every response, so the last round publishes.
-    await rotate("6")
-    g.resolve(5, "third")
-    pages.resolve(5, "third")
+    // A fourth looks like a server that rotates on every response, so the last round publishes.
+    await rotate("4")
+    g.resolve(3, "third")
+    pages.resolve(3, "third")
     await flush()
     expect([one.snapshot().data, feed.snapshot().data?.pages, g.calls(), pages.calls()]).toEqual([
       "third",
       ["third"],
-      6,
-      6,
+      4,
+      4,
     ])
 
     // Once those reloads settle, a later visitor change starts a new pair instead of being
     // mistaken for the epoch already covered by the in-flight reloads.
-    await rotate("7")
+    await rotate("5")
     one.snapshot()
     feed.snapshot()
     await flush()
-    expect([g.calls(), pages.calls()]).toEqual([7, 7])
-    g.resolve(6, "fourth")
-    pages.resolve(6, "fourth")
+    expect([g.calls(), pages.calls()]).toEqual([5, 5])
+    g.resolve(4, "fourth")
+    pages.resolve(4, "fourth")
     await flush()
     expect([one.snapshot().data, feed.snapshot().data?.pages]).toEqual(["fourth", ["fourth"]])
     for (const off of offs) off()

@@ -552,7 +552,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 28,921 -> 28,999 B gzip on Bun 1.4.4.
   // `head.constantScript` concatenates in the client's shared `mergeHeads`: 28,999 -> 29,040 B gzip
   // on Linux CI (Bun 1.4.4 and 1.4.5 agree; macOS measures 11 B less).
-  "nifra-web-client": 28.6,
+  // A query handle kept past eviction drops the earlier visitor's data, reloads for changes that follow
+  // each other are counted in rounds, and a mutation reads as idle after a change: 29,341 B (Bun 1.5.0).
+  "nifra-web-client": 28.7,
   "nifra-i18n": 4.3,
 }
 

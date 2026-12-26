@@ -354,7 +354,7 @@ function successState<T>(data: T, updatedAt: number): QueryState<T> {
 
 // A server that rotates the epoch on every response looks like a sign-in per load, so this bounds the
 // rounds of reloads for changes that follow each other with a reload still in flight.
-const MAX_RELOAD_ROUNDS = 5
+const MAX_RELOAD_ROUNDS = 3
 
 export function createQueryClient(options: QueryClientOptions): QueryClient {
   const { now } = options

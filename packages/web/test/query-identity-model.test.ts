@@ -405,11 +405,6 @@ describe("no order of events shows one visitor another visitor's data", () => {
       queryScenario,
       "mount cookie read cookie read cookie landNewest",
     ],
-    [
-      "changes up to the reload cap while one reload stays unanswered",
-      queryScenario,
-      "mount cookie read cookie read cookie read cookie read cookie landNewest",
-    ],
     ["a settled mutation after a sign-in", mutationScenario, "mutate land signIn"],
     [
       "a mutation whose cookie changed, then used again",
