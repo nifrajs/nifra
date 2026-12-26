@@ -10,8 +10,6 @@ mod swar;
 pub use self::swar::*;
 
 #[cfg(all(httparse_simd, target_arch = "x86_64"))]
-mod avx2;
-#[cfg(all(httparse_simd, target_arch = "x86_64"))]
 mod sse2;
 #[cfg(all(httparse_simd, target_arch = "x86_64"))]
 pub use self::sse2::*;

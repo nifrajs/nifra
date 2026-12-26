@@ -1,5 +1,6 @@
-//! Nifra: SSE2 is part of the x86_64 baseline, so the first 16 bytes of a token are matched inline,
-//! with no run-time feature check or call. Longer runs go on to AVX2 where the CPU has it.
+//! Nifra: SSE2 is part of the x86_64 baseline, so targets and fields are matched inline, with no
+//! run-time feature check, call or switch to wider registers. Request heads are short runs, where
+//! that costs more than a 32-byte step saves.
 
 use core::arch::x86_64::*;
 
@@ -71,20 +72,6 @@ fn step(bytes: &mut Bytes<'_>, run: impl FnOnce(&[u8; BLOCK]) -> usize) -> Optio
 
 #[inline(always)]
 pub fn match_uri_vectored(bytes: &mut Bytes<'_>) {
-    match step(bytes, uri_run) {
-        Some(BLOCK) => long_uri(bytes),
-        Some(_) => {}
-        None => super::swar::match_uri_vectored(bytes),
-    }
-}
-
-#[inline(never)]
-fn long_uri(bytes: &mut Bytes<'_>) {
-    if is_x86_feature_detected!("avx2") {
-        // SAFETY: the CPU has AVX2.
-        unsafe { super::avx2::match_uri_vectored(bytes) };
-        return;
-    }
     loop {
         match step(bytes, uri_run) {
             Some(BLOCK) => {}
@@ -96,20 +83,6 @@ fn long_uri(bytes: &mut Bytes<'_>) {
 
 #[inline(always)]
 pub fn match_header_value_vectored(bytes: &mut Bytes<'_>) {
-    match step(bytes, value_run) {
-        Some(BLOCK) => long_value(bytes),
-        Some(_) => {}
-        None => super::swar::match_header_value_vectored(bytes),
-    }
-}
-
-#[inline(never)]
-fn long_value(bytes: &mut Bytes<'_>) {
-    if is_x86_feature_detected!("avx2") {
-        // SAFETY: the CPU has AVX2.
-        unsafe { super::avx2::match_header_value_vectored(bytes) };
-        return;
-    }
     loop {
         match step(bytes, value_run) {
             Some(BLOCK) => {}
@@ -154,7 +127,7 @@ mod tests {
     #[test]
     fn every_common_name_byte_is_a_token() {
         for byte in (0..=u8::MAX).filter(|b| b.is_ascii_alphanumeric() || *b == b'-') {
-            assert!(crate::is_header_name_token(byte), "{byte:#04x}");
+            assert!(crate::is_header_name_token(byte), "byte {:#04x}", byte);
         }
     }
 }
