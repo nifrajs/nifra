@@ -19,13 +19,19 @@ function workspace(manifests: Record<string, object>): string {
   return root
 }
 
-function recorder(published: string, publishExit = 0) {
+/** `lag` is how many `view` calls after a publish still miss the new version. */
+function recorder(published: string, publishExit = 0, lag = 0) {
   const calls: string[] = []
+  let listed = published
+  let unseen: number | undefined
   const npm: NpmRunner = async (args, cwd) => {
     calls.push(`${basename(cwd)}: ${args.join(" ")}`)
-    return args[0] === "view"
-      ? { exitCode: 0, stdout: published }
-      : { exitCode: publishExit, stdout: "" }
+    if (args[0] !== "view") {
+      if (publishExit === 0) unseen = lag
+      return { exitCode: publishExit, stdout: "" }
+    }
+    if (unseen !== undefined && unseen-- <= 0) listed = "2.0.0"
+    return { exitCode: 0, stdout: listed }
   }
   return { calls, npm }
 }
@@ -43,6 +49,7 @@ test("publishes only packages with their own tag, under that tag", async () => {
   expect(calls).toEqual([
     "new: view @x/new@2.0.0 version",
     "new: publish --tag experimental --access public",
+    "new: view @x/new@2.0.0 version",
   ])
 })
 
@@ -52,6 +59,26 @@ test("skips a version npm holds, and reports a refused publish", async () => {
   expect(await publishTagged(root, held.npm, () => {})).toEqual([])
   expect(held.calls).toHaveLength(1)
   expect(await publishTagged(root, recorder("", 1).npm, () => {})).toEqual(["@x/new@2.0.0"])
+})
+
+test("waits until npm lists what it published, so changesets does not publish it again", async () => {
+  const root = workspace({ new: tagged })
+  const { calls, npm } = recorder("", 0, 3)
+  const waits: number[] = []
+  const sleep = async (ms: number) => waits.push(ms)
+  expect(await publishTagged(root, npm, () => {}, sleep)).toEqual([])
+  expect(waits).toHaveLength(3)
+  expect(calls.at(-1)).toBe("new: view @x/new@2.0.0 version")
+  expect(calls.filter((call) => call.includes("publish"))).toHaveLength(1)
+})
+
+test("reports a version npm never lists", async () => {
+  const root = workspace({ new: tagged })
+  const { npm } = recorder("", 0, Number.POSITIVE_INFINITY)
+  let waited = 0
+  const sleep = async (ms: number) => (waited += ms)
+  expect(await publishTagged(root, npm, () => {}, sleep)).toEqual(["@x/new@2.0.0"])
+  expect(waited).toBeGreaterThanOrEqual(14 * 60_000)
 })
 
 test("tagged packages publish before changesets puts everything on latest", () => {
