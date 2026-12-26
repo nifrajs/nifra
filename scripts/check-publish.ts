@@ -170,9 +170,9 @@ for (const dir of ALL_DIRS) {
     console.log(`\n=== ${dir} (type resolution) ===`)
     // An export of a plain asset has no types to resolve, and attw fails on it. The reachability gate
     // below still requires the file in the tarball.
-    const { exports = {} } = JSON.parse(await Bun.file(`${dir}/package.json`).text()) as {
-      exports?: Record<string, unknown>
-    }
+    const { exports = {} }: { exports?: Record<string, unknown> } = JSON.parse(
+      await Bun.file(`${dir}/package.json`).text(),
+    )
     const assets = Object.entries(exports)
       .filter(
         ([subpath, value]) =>
