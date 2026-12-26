@@ -97,6 +97,9 @@ jobs:
         # The benchmark's source and release flags; dependencies resolve fresh, as its image does.
         run: |
           cd "$RUNNER_TEMP"
+          # The entry has neither JSON route: bench/hyper/main.rs adds them.
+          cp "$GITHUB_WORKSPACE/bench/hyper/main.rs" upstream/rust/hyper/src/main.rs
+          printf 'serde_json = "1"\n' >> upstream/rust/hyper/Cargo.toml
           p='--config profile.release'
           cargo build --release --manifest-path upstream/rust/hyper/Cargo.toml --target-dir hyper-target \
             $p.opt-level=3 $p.debug=false $p.debug-assertions=false $p.overflow-checks=false \
@@ -129,6 +132,21 @@ jobs:
           git diff --no-index --stat ../addon-src/native/nifra-engine/crates native/nifra-engine/crates
           native/nifra-engine/scripts/build-pgo.sh "node scripts/pgo-workload.mjs"
           cp native/nifra-engine/target/pgo/nifra_napi.node "$RUNNER_TEMP/nifra_pgo.node"
+
+      - name: nifra and hyper must answer the JSON routes alike
+        if: inputs.set == 'hyper'
+        run: |
+          set -euo pipefail
+          probe() {
+            (cd "$RUNNER_TEMP/apps/$1" && shift && exec "$@") & local pid=$!
+            curl -fsS --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:3000/
+            sh bench/hyper/parity.sh
+            kill "$pid"; wait "$pid" || true
+          }
+          NODE_APP=app.mjs NIFRA_RUST_ENGINE_PATH="$RUNNER_TEMP/nifra_main.node" probe nifra node cluster.mjs > nifra.txt
+          probe hyper ./hyper-server > hyper.txt
+          diff nifra.txt hyper.txt
+          cat hyper.txt
 
       - name: Runner identity
         run: |

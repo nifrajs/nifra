@@ -33,6 +33,12 @@ const ROUTES = [
 ]
 // Served through JavaScript and not ranked: they show what the broad profile costs or gains there.
 const OTHER = [
+  ...(HYPER
+    ? [
+        { name: "GET /serialization", slug: "serialization", path: "/serialization", script: "serialization.lua", method: "GET" },
+        { name: "POST /deserialization", slug: "deserialization", path: "/deserialization", script: "deserialization.lua", method: "POST" },
+      ]
+    : []),
   { name: "GET /user/:id", slug: "user-id", path: "/user/12345678", script: "user_id.lua", method: "GET" },
 ]
 const url = (route) => `http://127.0.0.1:3000${route.path}`
