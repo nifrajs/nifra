@@ -1,14 +1,15 @@
 name: Engine compare
 
 # x86 A/B on the two routes the web-frameworks benchmark ranks, with one server CPU: nifra on the
-# addon from main, from the branch, and from the branch built with PGO, plus morojs-engine and apex.
+# addon from main, built with the release PGO recipe (broad), and built with a profile of the two
+# ranked routes only (narrow), plus morojs-engine and apex.
 on:
   workflow_dispatch:
     inputs:
       rounds:
         description: Rotations per route
         type: number
-        default: 10
+        default: 7
 
 permissions:
   contents: read
@@ -17,9 +18,9 @@ jobs:
   profile:
     name: static route profile
     runs-on: ubuntu-26.04
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
-      ROUNDS: ${{ inputs.rounds || '10' }}
+      ROUNDS: ${{ inputs.rounds || '7' }}
       UPSTREAM: https://raw.githubusercontent.com/the-benchmarker/web-frameworks/26106b6537a5e64e56221a2b8a62b327e6bfd0fc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -34,13 +35,17 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: perf/engine-single-pass-head
+          ref: perf/engine-release-pgo
           path: addon-branch
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 26
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
 
       - name: Install tools
         run: |
@@ -67,14 +72,23 @@ jobs:
             done
             (cd "apps/${pair%:*}" && npm install --ignore-scripts --no-audit --no-fund)
           done
-          for file in common default user_post; do
+          for file in common default user_post user_id serialization deserialization; do
             fetch ".load_scripts/$file.lua" "load/.load_scripts/$file.lua"
           done
+          fetch deserialization.json load/deserialization.json
           fetch c/apex/server.c apps/apex/server.c
           git clone -q --depth 1 --branch v1.3.1 https://github.com/xdearboy/apex apps/apex/apex
           make -C apps/apex/apex
           gcc -std=gnu11 -O3 -flto -g -D_GNU_SOURCE -pthread -Iapps/apex/apex/include \
             -o apps/apex/simple apps/apex/server.c apps/apex/apex/libapex.a -pthread
+
+      - name: Build the engine's JavaScript on the branch
+        working-directory: addon-branch
+        run: |
+          rustup component add llvm-tools-preview
+          bun install --frozen-lockfile
+          bun run build
+          bun run --filter '@nifrajs/node-engine' build
 
       - name: Build the addons with symbols
         env:
@@ -82,17 +96,36 @@ jobs:
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: |
           set -euo pipefail
-          for name in main:addon-src branch:addon-branch; do
-            dir="${name#*:}/native/nifra-engine"
-            cargo build --release --locked -p nifra-napi --manifest-path "$dir/Cargo.toml"
-            cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_${name%:*}.node"
+          src=addon-src/native/nifra-engine
+          cargo build --release --locked -p nifra-napi --manifest-path "$src/Cargo.toml"
+          cp "$src/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_main.node"
+          engine="$GITHUB_WORKSPACE/addon-branch/native/nifra-engine"
+          # The two commands release.yml runs: train, then build with the profile.
+          (cd addon-branch && TARGET_CPU="" PGO_PROFDATA_OUT="$RUNNER_TEMP/broad.profdata" \
+            native/nifra-engine/scripts/build-pgo.sh "node scripts/pgo-workload.mjs")
+          RUSTFLAGS="--remap-path-prefix=$PWD=nifra -C profile-use=$RUNNER_TEMP/broad.profdata -C llvm-args=-pgo-warn-missing-function" \
+            cargo build --release --locked -p nifra-napi --manifest-path "$engine/Cargo.toml" \
+            --target x86_64-unknown-linux-gnu --target-dir "$RUNNER_TEMP/broad" 2>&1 | tee "$RUNNER_TEMP/broad.log" | tail -5
+          cp "$RUNNER_TEMP/broad/x86_64-unknown-linux-gnu/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_broad.node"
+          printf 'functions without a profile: %s, of them ours: %s\n' \
+            "$(grep -c 'no profile data' "$RUNNER_TEMP/broad.log" || true)" \
+            "$(grep 'no profile data' "$RUNNER_TEMP/broad.log" | grep -c nifra || true)" | tee "$RUNNER_TEMP/coverage.txt"
+          # Reference: trained on the two measured routes only.
+          (cd addon-branch && APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" TARGET_CPU="" \
+            native/nifra-engine/scripts/build-pgo.sh "bash $GITHUB_WORKSPACE/bench/profiling/pgo-workload.sh")
+          cp "$engine/target/pgo/nifra_napi.node" "$RUNNER_TEMP/nifra_narrow.node"
+
+      - name: Test the engine on the broad PGO addon
+        working-directory: addon-branch
+        run: |
+          export NIFRA_RUST_ENGINE_PATH="$RUNNER_TEMP/nifra_broad.node"
+          bun run scripts/link-for-node.ts
+          failed=""
+          for file in packages/node-engine/test-node/*.test.ts packages/node-engine/test-node/blackbox/*.test.mjs packages/node-engine/test/rust-runtime.test.mjs; do
+            timeout -k 10 240 node --test --test-timeout=120000 "$file" >> "$RUNNER_TEMP/node-tests.log" 2>&1 || failed="$failed $file"
           done
-          rustup component add llvm-tools-preview
-          # Trained on the two measured routes, so this is the most PGO can give here. The target CPU
-          # stays baseline x86-64, so the row differs from `branch` by the profile alone.
-          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" TARGET_CPU=x86-64 \
-            addon-branch/native/nifra-engine/scripts/build-pgo.sh "bash $GITHUB_WORKSPACE/bench/profiling/pgo-workload.sh"
-          cp addon-branch/native/nifra-engine/target/pgo/nifra_napi.node "$RUNNER_TEMP/nifra_pgo.node"
+          grep -E '^. (tests|pass|fail|skipped) ' "$RUNNER_TEMP/node-tests.log" | awk '{s[$2]+=$3} END{for(k in s) print k"="s[k]}' | tee "$RUNNER_TEMP/tests.txt"
+          echo "failed files:${failed:- none}" | tee -a "$RUNNER_TEMP/tests.txt"
 
       - name: Runner identity
         run: |
@@ -107,12 +140,14 @@ jobs:
             find "$RUNNER_TEMP/apps/moro/node_modules" -name '*.node' -exec file {} +
             uname -srm
             lscpu
+            cat "$RUNNER_TEMP/coverage.txt" "$RUNNER_TEMP/tests.txt"
           } | tee bench-out/metadata.txt
+          cp "$RUNNER_TEMP/node-tests.log" bench-out/
 
       - name: Profile
         run: |
-          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_BRANCH="$RUNNER_TEMP/nifra_branch.node" \
-            ADDON_PGO="$RUNNER_TEMP/nifra_pgo.node" \
+          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_BROAD="$RUNNER_TEMP/nifra_broad.node" \
+            ADDON_NARROW="$RUNNER_TEMP/nifra_narrow.node" \
             node bench/profiling/static-profile.mjs
 
       - name: Summary

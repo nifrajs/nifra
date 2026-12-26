@@ -17,14 +17,20 @@ const nifra = (addon) => ({
 })
 const SERVERS = {
   main: nifra(process.env.ADDON_MAIN),
-  branch: nifra(process.env.ADDON_BRANCH),
-  pgo: nifra(process.env.ADDON_PGO),
+  broad: nifra(process.env.ADDON_BROAD),
+  narrow: nifra(process.env.ADDON_NARROW),
   moro: { app: "moro", cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
   apex: { app: "apex", cmd: ["./simple"], env: {} },
 }
 const ROUTES = [
-  { name: "GET /", slug: "root", path: "/", script: "default.lua" },
-  { name: "POST /user", slug: "user-post", path: "/user", script: "user_post.lua" },
+  { name: "GET /", slug: "root", path: "/", script: "default.lua", method: "GET" },
+  { name: "POST /user", slug: "user-post", path: "/user", script: "user_post.lua", method: "POST" },
+]
+// Served through JavaScript and not ranked: they show what the broad profile costs or gains there.
+const OTHER = [
+  { name: "GET /user/:id", slug: "user-id", path: "/user/12345678", script: "user_id.lua", method: "GET" },
+  { name: "GET /serialization", slug: "serialization", path: "/serialization", script: "serialization.lua", method: "GET", not: "apex" },
+  { name: "POST /deserialization", slug: "deserialization", path: "/deserialization", script: "deserialization.lua", method: "POST", not: "apex" },
 ]
 const url = (route) => `http://127.0.0.1:3000${route.path}`
 mkdirSync(OUT, { recursive: true })
@@ -103,7 +109,7 @@ async function wrk(route, seconds) {
   await output("taskset", [
     "-c", "1-3", "zrk", "--plain", "--closed", "-t", "3",
     "--connections", "64", "--duration", `${seconds}s`, "--timeout", "8s", "--format", "json",
-    "--method", route.path === "/" ? "GET" : "POST",
+    "--method", route.method,
     "--script", join(LOAD, ".load_scripts", route.script),
     "--output", file, url(route), LOAD,
   ])
@@ -122,9 +128,10 @@ const median = (values) => {
 const names = Object.keys(SERVERS)
 const samples = []
 for (let round = 0; round < ROUNDS; round++) {
-  for (const route of ROUTES) {
+  for (const route of [...ROUTES, ...OTHER]) {
     for (let i = 0; i < names.length; i++) {
       const target = names[(i + round) % names.length]
+      if (target === route.not) continue
       await withServer(target, {}, async (pids) => {
         await wrk(route, 2)
         const before = cpuTicks(pids)
@@ -146,8 +153,8 @@ const lines = [
   "| route | target | req/s | CPU us/req |",
   "|---|---|---:|---:|",
 ]
-for (const route of ROUTES)
-  for (const target of names) {
+for (const route of [...ROUTES, ...OTHER])
+  for (const target of names.filter((name) => name !== route.not)) {
     const rows = samples.filter((s) => s.target === target && s.route === route.name)
     lines.push(
       `| ${route.name} | ${target} | ${median(rows.map((r) => r.rps)).toFixed(0)} | ${cpuOf(target, route.name).toFixed(2)} |`,
@@ -214,17 +221,18 @@ for (const route of ROUTES) {
 }
 writeFileSync(join(OUT, "breakdown.json"), JSON.stringify(breakdown, null, 1))
 lines.push("", "CPU per request against another target, paired by round: median ratio (rounds lower / rounds).", "",
-  "| route | branch / main | pgo / main | pgo / branch | branch / moro | pgo / moro | pgo / apex |",
+  "| route | broad / main | narrow / main | broad / narrow | main / moro | broad / moro | broad / apex |",
   "|---|---|---|---|---|---|---|")
-for (const route of ROUTES) {
+for (const route of [...ROUTES, ...OTHER]) {
   const cell = (a, b) => {
+    if (a === route.not || b === route.not) return "-"
     const at = (target, round) =>
       samples.find((s) => s.target === target && s.route === route.name && s.round === round).cpu
     const ratios = Array.from({ length: ROUNDS }, (_, r) => at(a, r) / at(b, r))
     return `${median(ratios).toFixed(3)} (${ratios.filter((x) => x < 1).length}/${ratios.length})`
   }
   lines.push(
-    `| ${route.name} | ${cell("branch", "main")} | ${cell("pgo", "main")} | ${cell("pgo", "branch")} | ${cell("branch", "moro")} | ${cell("pgo", "moro")} | ${cell("pgo", "apex")} |`,
+    `| ${route.name} | ${cell("broad", "main")} | ${cell("narrow", "main")} | ${cell("broad", "narrow")} | ${cell("main", "moro")} | ${cell("broad", "moro")} | ${cell("broad", "apex")} |`,
   )
 }
 for (const route of ROUTES) {
