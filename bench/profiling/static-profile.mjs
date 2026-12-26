@@ -18,6 +18,8 @@ const nifra = (addon) => ({
 const SERVERS = {
   main: nifra(process.env.ADDON_MAIN),
   direct: nifra(process.env.ADDON_DIRECT),
+  pgo: nifra(process.env.ADDON_PGO),
+  directpgo: nifra(process.env.ADDON_DIRECTPGO),
   moro: { app: "moro", cmd: ["node", "cluster.mjs"], env: { NODE_APP: "app.mjs" } },
   apex: { app: "apex", cmd: ["./simple"], env: {} },
 }
@@ -217,19 +219,17 @@ for (const route of ROUTES) {
   }
 }
 writeFileSync(join(OUT, "breakdown.json"), JSON.stringify(breakdown, null, 1))
+const PAIRS = [["direct", "main"], ["pgo", "main"], ["directpgo", "pgo"], ["directpgo", "main"], ["directpgo", "moro"], ["directpgo", "apex"]]
 lines.push("", "CPU per request against another target, paired by round: median ratio (rounds lower / rounds).", "",
-  "| route | direct / main | direct / moro | direct / apex | main / moro |",
-  "|---|---|---|---|---|")
+  `| route | ${PAIRS.map((p) => p.join(" / ")).join(" | ")} |`, `|---|${PAIRS.map(() => "---").join("|")}|`)
 for (const route of [...ROUTES, ...OTHER]) {
-  const cell = (a, b) => {
+  const cell = ([a, b]) => {
     const at = (target, round) =>
       samples.find((s) => s.target === target && s.route === route.name && s.round === round).cpu
     const ratios = Array.from({ length: ROUNDS }, (_, r) => at(a, r) / at(b, r))
     return `${median(ratios).toFixed(3)} (${ratios.filter((x) => x < 1).length}/${ratios.length})`
   }
-  lines.push(
-    `| ${route.name} | ${cell("direct", "main")} | ${cell("direct", "moro")} | ${cell("direct", "apex")} | ${cell("main", "moro")} |`,
-  )
+  lines.push(`| ${route.name} | ${PAIRS.map(cell).join(" | ")} |`)
 }
 for (const route of ROUTES) {
   const rows = breakdown.filter((b) => b.route === route.name)

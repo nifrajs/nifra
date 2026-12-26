@@ -8,7 +8,7 @@ on:
       rounds:
         description: Rotations per route
         type: number
-        default: 20
+        default: 16
 
 permissions:
   contents: read
@@ -17,9 +17,9 @@ jobs:
   profile:
     name: static route profile
     runs-on: ubuntu-26.04
-    timeout-minutes: 100
+    timeout-minutes: 150
     env:
-      ROUNDS: ${{ inputs.rounds || '20' }}
+      ROUNDS: ${{ inputs.rounds || '16' }}
       UPSTREAM: https://raw.githubusercontent.com/the-benchmarker/web-frameworks/26106b6537a5e64e56221a2b8a62b327e6bfd0fc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -37,6 +37,16 @@ jobs:
           ref: perf/engine-direct-static
           path: addon-branch
           persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: perf/engine-release-pgo
+          path: pgo-src
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -92,6 +102,29 @@ jobs:
             cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_${name%:*}.node"
           done
 
+      - name: Build the PGO addons, without and with the direct path
+        working-directory: pgo-src
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          TARGET_CPU: ""
+        run: |
+          set -euo pipefail
+          rustup component add llvm-tools-preview
+          bun install --frozen-lockfile
+          bun run build
+          bun run --filter '@nifrajs/node-engine' build
+          train() {
+            native/nifra-engine/scripts/build-pgo.sh "node scripts/pgo-workload.mjs"
+            cp native/nifra-engine/target/pgo/nifra_napi.node "$RUNNER_TEMP/nifra_$1.node"
+          }
+          # Both are built in this checkout: the release PGO branch has main's engine sources.
+          git diff --no-index --stat ../addon-src/native/nifra-engine/crates native/nifra-engine/crates
+          train pgo
+          rm -rf native/nifra-engine/crates
+          cp -r ../addon-branch/native/nifra-engine/crates native/nifra-engine/crates
+          train directpgo
+
       - name: Runner identity
         run: |
           mkdir -p bench-out
@@ -110,6 +143,7 @@ jobs:
       - name: Profile
         run: |
           APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_DIRECT="$RUNNER_TEMP/nifra_direct.node" \
+            ADDON_PGO="$RUNNER_TEMP/nifra_pgo.node" ADDON_DIRECTPGO="$RUNNER_TEMP/nifra_directpgo.node" \
             node bench/profiling/static-profile.mjs
 
       - name: Summary
