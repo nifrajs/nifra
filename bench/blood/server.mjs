@@ -1,6 +1,7 @@
 // usage: <node|bun> server.mjs <target> <port>
-// One route, POST /quote, with the same body schema and reply on every target. `*-blood` targets price
-// the order in `examples/blood-handlers` (WebAssembly); every other target prices it in TypeScript.
+// One route, POST /quote, with the same limits and reply on every target. `*-blood` targets price
+// the order in `examples/blood-handlers` (WebAssembly); `*-blood-raw` also give it the request bytes,
+// so Blood does the only parsing and validation; every other target prices it in TypeScript.
 // Targets starting with `bun-` run under Bun. ROOT is the built nifra checkout.
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -23,15 +24,26 @@ async function nifra(stack, handler) {
   const body = t.object({
     lines: t.array(t.object({ cents: t.integer(cents), qty: t.integer(qty) }), { maxItems: 500 }),
   })
-  let run = price
-  if (handler === "blood") {
+  let blood
+  if (handler.startsWith("blood")) {
     const { loadBloodHandlers } = await load("packages/web-blood/dist/handlers.js")
     const wasm = await readFile(
       join(ROOT, "examples/blood-handlers/target/wasm32/release/nifra_blood_pricing.wasm"),
     )
-    run = (await loadBloodHandlers(wasm)).json("quote")
+    blood = await loadBloodHandlers(wasm)
   }
-  const app = server().post("/quote", { body }, (c) => run(c.body))
+  let app
+  if (handler === "blood-raw") {
+    const quote = blood.bytes("quote")
+    const decoder = new TextDecoder()
+    const init = { headers: { "content-type": "application/json" } }
+    app = server().post("/quote", { wire: "raw" }, async (c) =>
+      c.text(decoder.decode(quote(await c.boundedBody())), init),
+    )
+  } else {
+    const run = handler === "blood" ? blood.json("quote") : price
+    app = server().post("/quote", { body }, (c) => run(c.body))
+  }
   if (stack === "bun") return app.listen(port)
   const adapter = { engine: "node-engine", uws: "node-uws", node: "node" }[stack]
   if (adapter === undefined) throw new Error(`unknown target ${target}`)
@@ -80,10 +92,10 @@ async function elysia() {
   await import(pathToFileURL(join(bundleDir("quote", runtime), "main.js")).href)
 }
 
-const [stack, handler] = name.split("-")
+const [stack, ...rest] = name.split("-")
 if (name === "fastify") await fastify()
 else if (name === "hono") await hono()
 else if (name === "elysia") await elysia()
 else if (runtime === "bun") await nifra("bun", name)
-else await nifra(stack, handler)
+else await nifra(stack, rest.join("-"))
 console.error("ready", target, port)

@@ -1,0 +1,5 @@
+contracts.blood
+pricing.blood
+target/
+.blood*
+*-db/

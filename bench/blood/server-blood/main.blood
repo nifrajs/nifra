@@ -1,0 +1,41 @@
+// The quote route served by Blood alone (`pkg/http`): no JavaScript in the request path. The port is
+// the first argument. `contracts.blood` and `pricing.blood` are copied from examples/blood-handlers.
+namespace quote_server
+
+fn invalid() -> http.Response {
+    http.Response.text(400, "invalid order\n")
+}
+
+fn answer(body: [u8]) -> http.Response {
+    try {
+        let order = std.json.decode<contracts.QuoteInput>(std.text.from_utf8_slice(body)?)?
+        if order.lines.len() > pricing.MAX_LINES {
+            invalid()
+        } else {
+            http.Response.json(200, pricing.price(order))
+        }
+    } catch {
+        std.Malformed { .. } => invalid(),
+        std.json.Bad { .. } => invalid()
+    }
+}
+
+layer Quotes: http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Post, "/quote", 0)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(refused) {
+            return refused
+        }
+        answer(req.body_bytes())
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, Quotes } {
+        let port = std.num.parse_u64(std.sys.Env.arg(0) ?? "3000")?
+        http.serve(port.to_u16())?
+    }
+}

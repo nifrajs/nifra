@@ -178,11 +178,15 @@ for (const name of names) {
       const target = targets[(i + round) % targets.length]
       // fetch refuses some ports (6000, 6665-6669), so the range has none of them.
       const port = 7100 + Math.floor(Math.random() * 800)
-      const [cmd, args] = withPin(pin?.server, target.startsWith("bun-") ? "bun" : "node", [
-        server,
-        target.replace(/#\d$/, ""),
-        String(port),
-      ])
+      // `pure-blood` is a native binary, so it takes only the port.
+      const [cmd, args] =
+        target === "pure-blood"
+          ? withPin(pin?.server, env.PURE_BLOOD, [String(port)])
+          : withPin(pin?.server, target.startsWith("bun-") ? "bun" : "node", [
+              server,
+              target.replace(/#\d$/, ""),
+              String(port),
+            ])
       const child = spawn(cmd, args, {
         env: { ...env, NODE_ENV: "production" },
         stdio: ["ignore", "ignore", "inherit"],
@@ -263,20 +267,20 @@ for (const name of names) {
 const handlerRows = []
 for (const name of names) {
   for (const stack of ["engine", "uws", "node", "bun"]) {
-    const blood = results[name][`${stack}-blood`]
-    const ts = results[name][`${stack}-ts`]
-    if (blood === undefined || ts === undefined) continue
-    const b = median(blood.map((r) => r.rps))
-    const s = median(ts.map((r) => r.rps))
+    const [blood, raw, ts] = ["blood", "blood-raw", "ts"].map((handler) => {
+      const runs = results[name][`${stack}-${handler}`]
+      return runs === undefined ? undefined : median(runs.map((r) => r.rps))
+    })
+    if (blood === undefined || raw === undefined || ts === undefined) continue
     handlerRows.push(
-      `| ${name} | ${stack} | ${Math.round(b)} | ${Math.round(s)} | ${(b / s).toFixed(3)} |`,
+      `| ${name} | ${stack} | ${Math.round(blood)} | ${Math.round(raw)} | ${Math.round(ts)} | ${(blood / ts).toFixed(3)} | ${(raw / ts).toFixed(3)} |`,
     )
   }
 }
 if (handlerRows.length > 0)
   handlerRows.unshift(
-    "| workload | server | Blood rps | TypeScript rps | Blood / TypeScript |",
-    "|---|---|---:|---:|---:|",
+    "| workload | server | Blood rps | Blood raw-body rps | TypeScript rps | Blood / TS | raw / TS |",
+    "|---|---|---:|---:|---:|---:|---:|",
   )
 // A table with only its two header lines has nothing to show.
 const table = [rows, layerRows, handlerRows]

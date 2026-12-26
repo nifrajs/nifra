@@ -187,7 +187,7 @@ jobs:
       ROUNDS: ${{ inputs.rounds || '5' }}
       DURATION: ${{ inputs.duration || '6' }}
       TARGETS: >-
-        engine-blood,engine-ts,uws-blood,uws-ts,node-blood,node-ts,fastify,hono,elysia,bun-blood,bun-ts,bun-elysia,bun-hono,engine-ts#2
+        pure-blood,engine-blood,engine-blood-raw,engine-ts,uws-blood,uws-blood-raw,uws-ts,node-blood,node-blood-raw,node-ts,fastify,hono,elysia,bun-blood,bun-blood-raw,bun-ts,bun-elysia,bun-hono,engine-ts#2
       WORKLOADS: quote,quote500
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -252,8 +252,17 @@ jobs:
           bun elysia/build.ts quote node
           bun elysia/build.ts quote bun
 
+      # `pure-blood` is the same route served by Blood's own HTTP package, on the example's sources.
+      - name: Build the Blood server
+        run: |
+          cp examples/blood-handlers/src/{contracts,pricing}.blood bench/blood/server-blood/
+          cd bench/blood/server-blood
+          "$BLOOD" pkg fetch
+          "$BLOOD" build quote_server.main --release -o "$RUNNER_TEMP/quote-server"
+
       - name: Compare
         env:
+          PURE_BLOOD: ${{ runner.temp }}/quote-server
           ROOT: ${{ github.workspace }}
           OUT: bench-blood-out
           SERVER: ${{ github.workspace }}/bench/blood/server.mjs
