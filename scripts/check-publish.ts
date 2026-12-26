@@ -168,8 +168,21 @@ for (const dir of ALL_DIRS) {
   }
   if (typeCheckedDirs.has(dir)) {
     console.log(`\n=== ${dir} (type resolution) ===`)
+    // An export of a plain asset has no types to resolve, and attw fails on it. The reachability gate
+    // below still requires the file in the tarball.
+    const { exports = {} }: { exports?: Record<string, unknown> } = JSON.parse(
+      await Bun.file(`${dir}/package.json`).text(),
+    )
+    const assets = Object.entries(exports)
+      .filter(
+        ([subpath, value]) =>
+          subpath.startsWith(".") &&
+          exportTargets(value).every(({ target }) => !/\.([cm]?[jt]sx?|json)$/.test(target)),
+      )
+      .map(([subpath]) => subpath)
+    const exclude = assets.length > 0 ? ["--exclude-entrypoints", ...assets] : []
     const attw =
-      await $`bunx --bun @arethetypeswrong/cli ${tmp}/${tgz} --profile esm-only`.nothrow()
+      await $`bunx --bun @arethetypeswrong/cli ${tmp}/${tgz} --profile esm-only ${exclude}`.nothrow()
     if (attw.exitCode !== 0) {
       failures += 1
       console.error(`✗ ${dir}: attw=${attw.exitCode}`)

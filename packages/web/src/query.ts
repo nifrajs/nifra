@@ -333,7 +333,7 @@ interface Entry extends LiveFields {
   readonly listeners: Set<() => void>
   // Entry-level operations (assigned by makeEntry; reused by query/prefetch/setQueryData/invalidate).
   setState: (next: QueryState) => void
-  /** `forChange`: a reload for a visitor change, counted while it runs (see `landed`). */
+  /** `forChange`: a reload for a visitor change, counted while it runs (see `checkEpoch`). */
   run: (force: boolean, forChange?: boolean) => Promise<unknown>
   // Assigned once just after construction (the handle's closures reference this entry); not readonly.
   handle: QueryHandle
@@ -584,7 +584,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       const promise = (async () => {
         try {
           const data = await entry.fn()
-          landed(forChange, seen)
+          checkEpoch()
           if (seen !== visitor) return await again()
           // A newer generation (a later invalidate/refetch) owns the entry now - discard this result
           // rather than publishing pre-mutation data as fresh or clearing `invalidated`. The fetch
@@ -596,7 +596,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
           entry.setState(successState(data, now()))
           return data
         } catch (error) {
-          landed(forChange, seen)
+          checkEpoch()
           if (seen !== visitor) return await again()
           if (gen === entry.generation) {
             entry.answeredFor = seen
@@ -957,7 +957,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
       const p = (async () => {
         try {
           const data = await build()
-          landed(forChange, seen)
+          checkEpoch()
           if (seen !== visitor) return await again()
           if (gen !== generation) return data
           invalidated = false
@@ -966,7 +966,7 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
           setState(successState(data, now()))
           return data
         } catch (error) {
-          landed(forChange, seen)
+          checkEpoch()
           if (seen !== visitor) return await again()
           if (gen === generation) {
             answeredFor = seen
@@ -1168,12 +1168,6 @@ export function createQueryClient(options: QueryClientOptions): QueryClient {
     rounds++
     queueMicrotask(forget(true))
   }
-  // A load that lands hears a new epoch as a read would, unless it is a reload of the last round.
-  const landed = (forChange: boolean, seen: number): void => {
-    if (forChange && seen === visitor && rounds === MAX_RELOAD_ROUNDS) epoch = documentEpoch()
-    else checkEpoch()
-  }
-
   const client: QueryClient = {
     query,
     infiniteQuery,
@@ -1333,10 +1327,9 @@ export function createMutation<TData, TVariables>(
         // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The idle mutation state carries no generic data or variables, only undefined payloads.
         state = IDLE_MUTATION as MutationState<TData, TVariables>
         // A `mutate()` in between has cancelled already, and its own call must survive this one.
-        if (active.size !== 0)
-          queueMicrotask(() => {
-            if (documentEpoch() !== identityEpoch) cancel()
-          })
+        queueMicrotask(() => {
+          if (documentEpoch() !== identityEpoch) cancel()
+        })
       }
       return state
     },

@@ -647,6 +647,13 @@
       "code": "if (typeof BroadcastChannel === \"undefined\") return undefined",
       "from": "typeof BroadcastChannel === \"undefined\"",
       "reason": "Without a BroadcastChannel the constructor throws a ReferenceError, which the try block below catches and answers with no channel, as the check does."
+    },
+    {
+      "op": "binary +->-",
+      "fn": "dispatchIdentityChange",
+      "code": "Reflect.set(globalThis, Symbol.for(CHANGES), identityChanges() + 1)",
+      "from": "+",
+      "reason": "The count is only compared for equality (a mutation's viewer stamp), so counting down changes it just as counting up does."
     }
   ],
   "packages/web/src/internal/identity-epoch.ts": [
@@ -1110,6 +1117,13 @@
       "code": "entry.invalidated = true",
       "from": "true",
       "reason": "Reset leaves the entry pending, so it cannot hit the success cache. answeredFor still names the previous visitor until the next fetch."
+    },
+    {
+      "op": "flip boolean",
+      "fn": "runPaged",
+      "code": "if (stateVisitor !== visitor) entry.reset(false)",
+      "from": "false",
+      "reason": "reset() reads its argument only inside the function it returns, which this call discards."
     }
   ],
   "packages/web/src/router.ts": [
