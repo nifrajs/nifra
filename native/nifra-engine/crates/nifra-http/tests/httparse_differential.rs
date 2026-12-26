@@ -90,8 +90,21 @@ fn random_edits() {
         (state % bound.max(1) as u64) as usize
     };
     const TOKENS: &[&[u8]] = &[
-        b"\r\n", b"\n", b"\r", b":", b" ", b"\t", b"\0", b"\x7f", b"\x80", b"-", b"_", b"@",
-        b"HTTP/1.1", b"GET ", b"aaaaaaaaaaaaaaaa",
+        b"\r\n",
+        b"\n",
+        b"\r",
+        b":",
+        b" ",
+        b"\t",
+        b"\0",
+        b"\x7f",
+        b"\x80",
+        b"-",
+        b"_",
+        b"@",
+        b"HTTP/1.1",
+        b"GET ",
+        b"aaaaaaaaaaaaaaaa",
     ];
     for _ in 0..400_000 {
         let mut head = corpus[next(corpus.len())].clone();

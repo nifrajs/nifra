@@ -35,5 +35,8 @@ fn main() {
         "upstream" => run!(upstream, head, count),
         other => panic!("unknown parser {other}"),
     }
-    println!("{:.2}", start.elapsed().as_nanos() as f64 / f64::from(count));
+    println!(
+        "{:.2}",
+        start.elapsed().as_nanos() as f64 / f64::from(count)
+    );
 }
