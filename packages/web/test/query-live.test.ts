@@ -1003,13 +1003,58 @@ test("a load still in flight across an invalidation and a write publishes nothin
   expect(handle.snapshot().data).toBe("written")
 })
 
-test("a fetch after a change and an invalidation does not join the load from before them", () => {
+test("a fetch after a change and two invalidations does not join the load from before them", () => {
   const c = createQueryClient({ now: () => 0 })
   const g = gated()
   const handle = c.query(["me"], g.fn)
   void handle.fetch()
   c.clear()
+  handle.snapshot()
+  c.invalidateQueries(["me"])
   c.invalidateQueries(["me"])
   void handle.fetch()
   expect(g.calls()).toBe(2)
+})
+
+test("a page loaded before an invalidation does not replace the one loaded after it", async () => {
+  const c = createQueryClient({ now: () => 0 })
+  const g = gated()
+  const feed = c.infiniteQuery(["feed"], g.fn, firstPage)
+  const older = feed.fetch()
+  c.invalidateQueries(["feed"])
+  const newer = feed.fetch()
+  g.resolve(1, "newer")
+  await newer
+  g.resolve(0, "older")
+  await older
+  expect(feed.snapshot().data?.pages).toEqual(["newer"])
+})
+
+test("a paged load from before two clears leaves a later load in its slot", async () => {
+  const c = createQueryClient({ now: () => 0 })
+  const g = gated()
+  const feed = c.infiniteQuery(["feed"], g.fn, firstPage)
+  const older = feed.fetch()
+  c.clear()
+  c.clear()
+  let next: Promise<unknown> | undefined
+  // Registered before `older` waits on this load, so `next` starts before `older` cleans up.
+  void feed.fetch().then(() => {
+    next = feed.refetch()
+  })
+  g.resolve(0, "older")
+  await flush()
+  g.resolve(1, "newer")
+  await older
+  expect<unknown>(feed.refetch()).toBe(next)
+})
+
+test("a paged query's listener hears nothing once it unsubscribes", () => {
+  const c = createQueryClient({ now: () => 0 })
+  const g = gated()
+  const feed = c.infiniteQuery(["feed"], g.fn, firstPage)
+  let heard = 0
+  feed.subscribe(() => heard++)()
+  void feed.fetch()
+  expect(heard).toBe(0)
 })

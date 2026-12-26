@@ -2937,13 +2937,6 @@
     },
     {
       "op": "delete statement",
-      "fn": "subscribe",
-      "code": "listeners.delete(listener)",
-      "from": "listeners.delete(listener)",
-      "nth": 1
-    },
-    {
-      "op": "delete statement",
       "fn": "upsert",
       "code": "existing.staleTime = staleTime",
       "from": "existing.staleTime = staleTime"
@@ -3043,12 +3036,6 @@
       "op": "x++->x--",
       "fn": "again",
       "code": "if (gen === entry.generation) entry.generation++",
-      "from": "entry.generation++"
-    },
-    {
-      "op": "x++->x--",
-      "fn": "setQueryData",
-      "code": "entry.generation++",
       "from": "entry.generation++"
     }
   ],
