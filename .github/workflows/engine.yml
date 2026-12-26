@@ -110,6 +110,11 @@ jobs:
         run: cargo test --workspace --locked
         working-directory: native/nifra-engine
 
+      # Outside the workspace, so its lints stay off third-party code. Holds the fork's own tests.
+      - name: Test the forked HTTP parser
+        run: cargo test --manifest-path vendor/httparse/Cargo.toml --locked
+        working-directory: native/nifra-engine
+
       # The crate tests run a short pass; this one is long, with overflow checks on.
       - name: Fuzz the parsers
         if: matrix.leg == 'linux-epoll'

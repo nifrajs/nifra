@@ -1,0 +1,29 @@
+# Nifra's fork of httparse 1.10.1 (https://github.com/seanmonstar/httparse, MIT OR Apache-2.0).
+# Changed: `src/simd/`, for short request heads on x86_64. Upstream fixes are merged by hand, so
+# watch upstream's releases and advisories. `nifra-http/tests/httparse_differential.rs` holds the
+# fork to upstream's answers.
+[package]
+name = "nifra-httparse"
+version = "1.10.1"
+authors = ["Sean McArthur <sean@seanmonstar.com>"]
+license = "MIT OR Apache-2.0"
+description = "httparse, forked for the nifra engine."
+edition = "2018"
+build = "build.rs"
+publish = false
+
+[features]
+default = ["std"]
+std = []
+
+[lib]
+name = "httparse"
+bench = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(httparse_simd)',
+    'cfg(httparse_simd_target_feature_avx2)',
+    'cfg(httparse_simd_target_feature_sse42)',
+    'cfg(httparse_simd_neon_intrinsics)',
+] }

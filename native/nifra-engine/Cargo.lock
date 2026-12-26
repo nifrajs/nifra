@@ -339,8 +339,13 @@ dependencies = [
  "httparse",
  "itoa",
  "memchr",
+ "nifra-httparse",
  "zstd",
 ]
+
+[[package]]
+name = "nifra-httparse"
+version = "1.10.1"
 
 [[package]]
 name = "nifra-io"
