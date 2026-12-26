@@ -860,3 +860,125 @@ test("installQuerySeam preserves the first seam installed on the page", () => {
   installQuerySeam({ tick: () => 999_999, track: () => {} })
   expect(querySeam()).toBe(first)
 })
+
+test("a page with nothing mounted drops its data at every new epoch, past the round cap", async () => {
+  await withEpoch(async (rotate) => {
+    const c = createQueryClient({ now: () => 0 })
+    for (const visitor of ["1", "2", "3", "4", "5"]) {
+      c.setQueryData(queryKey(["me"]), visitor)
+      await rotate(visitor)
+      expect(c.getQueryData(queryKey(["me"]))).toBeUndefined()
+    }
+  })
+})
+
+// Three changes, each landing on the reload of the one before, then every reload settles.
+const spendRounds = async (
+  rotate: (epoch: string) => Promise<void>,
+  g: ReturnType<typeof gated>,
+  read: () => unknown,
+) => {
+  g.resolve(0, "first")
+  await flush()
+  await rotate("1")
+  read()
+  await flush()
+  for (let round = 2; round <= 3; round++) {
+    await rotate(String(round))
+    g.resolve(round - 1, "stale")
+    await flush()
+  }
+  g.resolve(3, "third")
+  await flush()
+}
+
+for (const kind of ["query", "infinite query"] as const) {
+  test(`after the last round, a ${kind} reload that a clear() starts still hears a new epoch`, async () => {
+    await withEpoch(async (rotate) => {
+      const c = createQueryClient({ now: () => 0 })
+      const make = (key: string, g: ReturnType<typeof gated>) =>
+        kind === "query" ? c.query([key], g.fn) : c.infiniteQuery([key], g.fn, firstPage)
+      const g = gated()
+      const mounted = make("me", g)
+      const off = mounted.subscribe(() => {})
+      void mounted.fetch()
+      await spendRounds(rotate, g, () => mounted.snapshot())
+      expect(g.calls()).toBe(4)
+      off()
+
+      // Nothing mounted loads this one again but its own call, once the clear() leaves it behind.
+      const later = gated()
+      const held = make("other", later)
+      void held.fetch()
+      c.clear()
+      later.resolve(0, "earlier")
+      await flush()
+      expect(later.calls()).toBe(2)
+      await rotate("4")
+      later.resolve(1, "theirs")
+      await flush()
+      expect([held.snapshot().data, later.calls()]).toEqual([undefined, 3])
+    })
+  })
+}
+
+test("a reload that lands while another still runs does not start the rounds over", async () => {
+  await withEpoch(async (rotate) => {
+    const c = createQueryClient({ now: () => 0 })
+    const a = gated()
+    const b = gated()
+    const one = c.infiniteQuery(["a"], a.fn, firstPage)
+    const two = c.infiniteQuery(["b"], b.fn, firstPage)
+    const offs = [one.subscribe(() => {}), two.subscribe(() => {})]
+    void one.fetch()
+    void two.fetch()
+    a.resolve(0, "first")
+    b.resolve(0, "first")
+    await flush()
+    await rotate("1")
+    one.snapshot()
+    await flush()
+    for (let round = 2; round <= 3; round++) {
+      a.resolve(round - 1, "landed")
+      await flush()
+      await rotate(String(round))
+      b.resolve(round - 1, "stale")
+      await flush()
+    }
+    await rotate("4")
+    a.resolve(3, "third")
+    b.resolve(3, "third")
+    await flush()
+    expect([a.calls(), b.calls()]).toEqual([4, 4])
+    expect([one.snapshot().data?.pages, two.snapshot().data?.pages]).toEqual([["third"], ["third"]])
+    for (const off of offs) off()
+  })
+})
+
+test("a render that finds a new epoch aborts the mutation in flight once it is over", async () => {
+  await withEpoch(async (rotate) => {
+    let signal: AbortSignal | undefined
+    const mutation = createMutation<string, undefined>((_variables, context) => {
+      signal = context.signal
+      return new Promise<string>(() => {})
+    })
+    const outcome = mutation.mutate(undefined).catch((error: Error) => error.name)
+    await flush()
+    await rotate("two")
+    expect([mutation.snapshot().status, signal?.aborted]).toEqual(["idle", false])
+    await flush()
+    expect(signal?.aborted).toBe(true)
+    expect(await outcome).toBe("MutationCancelledError")
+  })
+})
+
+test("a mutation stops listening for sign-ins once its last subscriber leaves", () => {
+  const listening = (): number =>
+    Reflect.get(globalThis, Symbol.for("nifra.identity.listeners"))?.size ?? 0
+  const mutation = createMutation<string, undefined>(async () => "done")
+  const before = listening()
+  const off = mutation.subscribe(() => {})
+  expect(listening()).toBe(before + 1)
+  off()
+  expect(listening()).toBe(before)
+})

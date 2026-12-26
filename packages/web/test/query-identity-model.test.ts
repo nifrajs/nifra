@@ -22,6 +22,8 @@ import {
 
 const DEPTH = Number(process.env.NIFRA_MODEL_DEPTH ?? 4)
 const CLIENTS = Symbol.for("nifra.web.queryClients")
+const LISTENERS = Symbol.for("nifra.identity.listeners")
+const CHANNEL = Symbol.for("nifra.identity.channel")
 
 /** A value or error carrying the visitor it was fetched for. */
 interface Tagged {
@@ -354,9 +356,13 @@ const DELIVERIES = ["land", "landNewest", "fail", "landThenSignIn"]
 describe("no order of events shows one visitor another visitor's data", () => {
   const saved = new Map<PropertyKey, PropertyDescriptor | undefined>()
   beforeAll(() => {
-    for (const key of ["window", "document", CLIENTS]) {
+    for (const key of ["window", "document", CLIENTS, LISTENERS, CHANNEL]) {
       saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
     }
+    // Listeners and channels other test files left open would run on every sign-in of every order,
+    // turning a run of milliseconds into minutes. The model has one tab.
+    Reflect.deleteProperty(globalThis, LISTENERS)
+    Reflect.set(globalThis, CHANNEL, { postMessage: ignore })
     Reflect.set(globalThis, "window", globalThis)
   })
   afterAll(() => {
