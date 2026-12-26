@@ -2747,12 +2747,6 @@
     },
     {
       "op": "condition->false",
-      "fn": "landed",
-      "code": "if (forChange && seen === lastFor) epoch = documentEpoch()",
-      "from": "forChange && seen === lastFor"
-    },
-    {
-      "op": "condition->false",
       "fn": "nextParam",
       "code": "if (last === undefined) return undefined",
       "from": "last === undefined"
@@ -3020,12 +3014,6 @@
       "op": "flip boolean",
       "fn": "fetchPreviousPage",
       "code": "if (current === undefined) return fetchFirst(false)",
-      "from": "false"
-    },
-    {
-      "op": "flip boolean",
-      "fn": "forget",
-      "code": "const forget = (forChange: boolean, last = false): (() => void) => {",
       "from": "false"
     },
     {
