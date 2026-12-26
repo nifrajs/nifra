@@ -12,7 +12,11 @@
 #   ./scripts/build-pgo.sh "node ../../bench/pgo-workload.mjs"
 #
 # Environment overrides:
-#   TARGET_CPU     Rust target-cpu (default: x86-64-v3 on x86_64, native otherwise)
+#   TARGET_CPU     Rust target-cpu (default: x86-64-v3 on x86_64, native otherwise). Set but empty
+#                  keeps the compiler's baseline, which a published addon needs.
+#   PGO_PROFDATA_OUT  Write the merged profile here and stop, for a later build to use with
+#                  `-C profile-use`. That build must use the same toolchain, target and TARGET_CPU.
+#   RUSTFLAGS      Kept, ahead of the flags added here.
 #   PGO_DIR        Directory for profraw / merged profdata (default: a new temporary directory)
 #   CARGO_PROFILE  Cargo profile (default: release)
 
@@ -28,7 +32,7 @@ if [[ -z "${WORKLOAD_CMD}" ]]; then
 fi
 
 ARCH="$(uname -m)"
-if [[ -z "${TARGET_CPU:-}" ]]; then
+if [[ -z "${TARGET_CPU+set}" ]]; then
   if [[ "${ARCH}" == "x86_64" ]]; then
     TARGET_CPU="x86-64-v3"
   else
@@ -51,6 +55,9 @@ case "${CARGO_PROFILE}" in
 esac
 # CARGO_ENCODED_RUSTFLAGS separates arguments with 0x1f, so a path with spaces stays whole.
 SEP=$'\x1f'
+BASE_FLAGS=""
+for flag in ${RUSTFLAGS:-}; do BASE_FLAGS+="${flag}${SEP}"; done
+if [[ -n "${TARGET_CPU}" ]]; then BASE_FLAGS+="-C${SEP}target-cpu=${TARGET_CPU}${SEP}"; fi
 
 LLVM_PROFDATA="${LLVM_PROFDATA:-}"
 if [[ -z "${LLVM_PROFDATA}" ]]; then
@@ -72,10 +79,10 @@ mkdir -p "${PGO_DIR}"
 # A directory per run, so two runs given one PGO_DIR cannot take each other's profiles.
 PGO_DIR="$(mktemp -d "$(cd "${PGO_DIR}" && pwd)/run.XXXXXX")"
 
-echo "==> [1/3] Building instrumented nifra-napi (target-cpu=${TARGET_CPU})"
+echo "==> [1/3] Building instrumented nifra-napi (target-cpu=${TARGET_CPU:-baseline})"
 (
   cd "${ENGINE_DIR}"
-  CARGO_ENCODED_RUSTFLAGS="-C${SEP}target-cpu=${TARGET_CPU}${SEP}-C${SEP}profile-generate=${PGO_DIR}" \
+  CARGO_ENCODED_RUSTFLAGS="${BASE_FLAGS}-C${SEP}profile-generate=${PGO_DIR}" \
     cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
       --target "${HOST_TRIPLE}" --target-dir "${PGO_DIR}/instrumented"
 )
@@ -87,7 +94,7 @@ echo "==> [2/3] Running PGO training workload: ${WORKLOAD_CMD}"
 (
   cd "${ENGINE_DIR}"
   NIFRA_RUST_ENGINE_PATH="${INSTRUMENTED}" \
-    LLVM_PROFILE_FILE="${PGO_DIR}/nifra-%p-%m.profraw" bash -lc "${WORKLOAD_CMD}"
+    LLVM_PROFILE_FILE="${PGO_DIR}/nifra-%p-%m.profraw" bash -c "${WORKLOAD_CMD}"
 )
 
 shopt -s nullglob
@@ -101,10 +108,16 @@ MERGED_PROFDATA="${PGO_DIR}/merged.profdata"
 echo "==> Merging ${#PROFRAW_FILES[@]} profile file(s) -> ${MERGED_PROFDATA}"
 "${LLVM_PROFDATA}" merge -o "${MERGED_PROFDATA}" "${PROFRAW_FILES[@]}"
 
-echo "==> [3/3] Building PGO-optimized nifra-napi (target-cpu=${TARGET_CPU})"
+if [[ -n "${PGO_PROFDATA_OUT:-}" ]]; then
+  cp "${MERGED_PROFDATA}" "${PGO_PROFDATA_OUT}"
+  echo "==> Done. Merged profile: ${PGO_PROFDATA_OUT}"
+  exit 0
+fi
+
+echo "==> [3/3] Building PGO-optimized nifra-napi (target-cpu=${TARGET_CPU:-baseline})"
 (
   cd "${ENGINE_DIR}"
-  CARGO_ENCODED_RUSTFLAGS="-C${SEP}target-cpu=${TARGET_CPU}${SEP}-C${SEP}profile-use=${MERGED_PROFDATA}${SEP}-C${SEP}llvm-args=-pgo-warn-missing-function" \
+  CARGO_ENCODED_RUSTFLAGS="${BASE_FLAGS}-C${SEP}profile-use=${MERGED_PROFDATA}${SEP}-C${SEP}llvm-args=-pgo-warn-missing-function" \
     cargo build --locked --profile "${CARGO_PROFILE}" -p nifra-napi \
       --target "${HOST_TRIPLE}" --target-dir "${PGO_DIR}/optimized"
 )
