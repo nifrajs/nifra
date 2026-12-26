@@ -1129,7 +1129,7 @@
       "op": "x++->x--",
       "fn": "forget",
       "code": "visitor++",
-      "from": "++",
+      "from": "visitor++",
       "reason": "The visitor number is only copied and compared for equality, so counting down also yields a value nothing holds yet."
     }
   ],
