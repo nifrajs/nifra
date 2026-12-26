@@ -96,6 +96,12 @@ export const MarketPage: RustComponent = ({ data }) => {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: route loader returns MarketData for MarketPage
   const d = data as MarketData
   return html`
+    <style>
+      .viewport { height: 440px; overflow: auto; }
+      [data-island="market-grid"] { display: block; position: relative; overflow: hidden; }
+      .vrow { position: absolute; inset: 0 0 auto; height: 36px; display: flex; align-items: center; }
+      .vrow span { flex: 1; }
+    </style>
     <section aria-labelledby="market-heading">
       <h1 id="market-heading">${d.title}</h1>
       <p>
@@ -112,21 +118,23 @@ export const MarketPage: RustComponent = ({ data }) => {
         ariaLabel: `Live momentum heatmap across ${d.totalRows.toLocaleString()} market orders`,
         fallback: html`<p>Market momentum heatmap (${d.heatmapCells.toLocaleString()} cells)</p>`,
       })}
-      ${rustIsland({
-        name: "market-grid",
-        wasmUrl: "/assets/nifra_web_rust_counter.wasm",
-        strategy: "load",
-        props: {
-          totalRows: d.totalRows,
-          symbols: d.symbols,
-          defaultMinPriceCents: d.defaultMinPriceCents,
-        },
-        children: html`
-          <div role="grid" aria-label="100,000 Market Orders" aria-rowcount="${d.totalRows}">
-            <p>Hydrating ${d.totalRows.toLocaleString()} orders from Rust WASM...</p>
-          </div>
-        `,
-      })}
+      <div class="viewport">
+        ${rustIsland({
+          name: "market-grid",
+          wasmUrl: "/assets/nifra_web_rust_counter.wasm",
+          strategy: "load",
+          props: {
+            totalRows: d.totalRows,
+            symbols: d.symbols,
+            defaultMinPriceCents: d.defaultMinPriceCents,
+          },
+          children: html`
+            <div role="grid" aria-label="100,000 Market Orders" aria-rowcount="${d.totalRows}">
+              <p>Hydrating ${d.totalRows.toLocaleString()} orders from Rust WASM...</p>
+            </div>
+          `,
+        })}
+      </div>
     </section>
   `
 }
