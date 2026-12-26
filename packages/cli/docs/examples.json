@@ -21,7 +21,7 @@
     "name": "CLIENT",
     "topic": "Nifra - API & typed client",
     "slug": "api",
-    "code": "import { client } from \"@nifrajs/client\"\nimport type { app } from \"./server\"\n\n// Infers the server's types directly - no codegen, no schema duplication.\nconst api = client<typeof app>(\"https://api.example.com\")\n\nconst { data } = await api.users({ id: \"1\" }).get()         // path param → /users/1\nawait api.users.post({ name: \"Ada\" })                       // POST body\nawait api.search.get({ query: { page: \"3\" } })              // query string\nawait api.users({ id: \"1\" }).posts({ postId: \"2\" }).get()   // nested params\nawait api.files(\"report.json\").get()                        // /files/:name.json → the segment as sent"
+    "code": "import { client } from \"@nifrajs/client\"\nimport type { app } from \"./server\"\n\n// Infers the server's types directly - no codegen, no schema duplication.\nexport async function examples(origin: string) {\n  const api = client<typeof app>(origin)\n  const user = await api.users({ id: \"1\" }).get()\n  const created = await api.users.post({ name: \"Ada\" })\n  const search = await api.search.get({ query: { page: \"3\" } })\n  const post = await api.users({ id: \"1\" }).posts({ postId: \"2\" }).get()\n  const file = await api.files(\"report.json\").get() // /files/:name.json\n  return { user, created, search, post, file }\n}"
   },
   {
     "name": "COOKIES",
@@ -40,6 +40,12 @@
     "topic": "Nifra - API & typed client",
     "slug": "api",
     "code": "import { server } from \"@nifrajs/core/server\"\nimport { t } from \"@nifrajs/schema\"\n\nexport const app = server()\n  // Closed: validates only the names it declares, whatever else the client sends.\n  .get(\"/reports\", { headers: t.object({ \"x-tenant\": t.string() }) }, (c) => ({\n    tenant: c.headers[\"x-tenant\"], // string - a request without it is a 422\n  }))\n  // Open: every header arrives, names lower-cased, declared values coerced from text.\n  .get(\"/jobs\", { headers: t.headers({ \"x-retry\": t.optional(t.integer()) }) }, (c) => ({\n    retry: c.headers[\"x-retry\"] ?? 0, // number\n  }))"
+  },
+  {
+    "name": "INLINE",
+    "topic": "Nifra - API & typed client",
+    "slug": "api",
+    "code": "// server.ts - install zod for this example.\nimport { server } from \"@nifrajs/core/server\"\nimport { z } from \"zod\"   // any Standard Schema works: zod, valibot, arktype…\n\nexport const app = server()\n  .get(\"/users/:id\", (c) => ({ id: c.params.id }))                 // c.params is typed from the path\n  .get(\"/users/:id/posts/:postId\", (c) => ({ postId: c.params.postId }))\n  .get(\"/files/:name.json\", (c) => ({ name: c.params.name }))\n  .post(\"/users\", { body: z.object({ name: z.string().min(1) }) }, // body validated at the boundary\n    (c) => ({ created: c.body.name }))                             // c.body is the validated type\n  .get(\"/search\", { query: z.object({ page: z.string() }) },       // query validated too\n    (c) => ({ page: c.query.page }))\n\nif (import.meta.main) app.listen(3000)"
   },
   {
     "name": "METHOD_ROUTES",
@@ -93,7 +99,13 @@
     "name": "BACKEND",
     "topic": "Nifra - Backends & API (dev and prod)",
     "slug": "backends",
-    "code": "// backend/app.ts - a normal @nifrajs/core server. Routes live at the full /api/... path.\nimport { server } from \"@nifrajs/core/server\"\nimport { t } from \"@nifrajs/schema\"\n\nexport const backend = server()\n  .post(\"/api/sync\", { body: t.object({ cursor: t.string() }) }, async (c) => {\n    // validated body; runs the same whether called in-process (a loader) or over HTTP (a client fetch)\n    return { applied: 12, nextCursor: c.body.cursor }\n  })\n  .get(\"/api/me\", (c) => ({ id: c.cookies.session ?? null }))"
+    "code": "// backend/app.ts - a normal @nifrajs/core server. Routes live at the full /api/... path.\nimport { server } from \"@nifrajs/core/server\"\nimport { t } from \"@nifrajs/schema\"\n\nexport const backend = server()\n  .post(\"/api/sync\", { body: t.object({ cursor: t.string() }) }, async (c) => {\n    // validated body; runs the same whether called in-process (a loader) or over HTTP (a client fetch)\n    return { applied: 12, nextCursor: c.body.cursor }\n  })\n  .get(\"/api/me\", () => ({ id: null })) // Guest. For signed-in users, return the verified user's id.\n\nexport type Backend = typeof backend"
+  },
+  {
+    "name": "CLIENT",
+    "topic": "Nifra - Backends & API (dev and prod)",
+    "slug": "backends",
+    "code": "// frontend/sync.ts - browser code hits the mounted HTTP routes with the typed client.\n// A type-only import of the backend is allowed anywhere: it is erased before bundling.\nimport { client } from \"@nifrajs/client\"\nimport type { Backend } from \"../backend/app\"\n\nexport async function runSync(cursor: string, origin = \"\") {\n  const api = client<Backend>(origin) // Defaults to the browser's origin.\n  const { data, error } = await api.api.sync.post({ cursor })\n  return error ? { applied: 0 } : data\n}"
   },
   {
     "name": "COMPOSE",
@@ -244,6 +256,12 @@
     "topic": "Nifra - Framework contract",
     "slug": "contract",
     "code": "// build.ts - emit static HTML for opted-in routes. prerenderRoutes + cloudflarePagesRoutes\n// are PUBLIC (exported from @nifrajs/web/build) - no need to boot a server and curl it.\nimport { buildClient, prerenderRoutes, cloudflarePagesRoutes } from \"@nifrajs/web/build\"\nimport { discoverRoutes } from \"@nifrajs/web/fs\"\n\n// 1. Build the client bundle first (so the app references the hashed entry).\nawait buildClient({ routesDir: \"./routes\", outDir: \"./dist\", clientModule: \"@nifrajs/web-react/client\" })\n\n// 2. Drive the app's own fetch to render each opted-in route → dist/<path>/index.html + _data.json.\n//    Static routes opt in with `export const prerender = true`; dynamic routes enumerate concrete\n//    params with `export const getStaticPaths` (+ a `fallback: \"ssr\" | \"404\"`) - both in the\n//    route's .backend.ts.\nconst { app } = await import(\"./server\")\nconst { prerendered } = await prerenderRoutes({\n  app,                                       // the built createWebApp (a { fetch } is enough)\n  routes: discoverRoutes(\"./routes\").routes,\n  outDir: \"./dist\",\n})\n\n// 3. Hybrid deploy: a Cloudflare Pages _routes.json that serves the prerendered HTML + _data.json\n//    from the CDN and falls everything else through to the SSR worker.\nconst paths = prerendered.map((p) => p.path)\nawait Bun.write(\"./dist/_routes.json\", JSON.stringify(cloudflarePagesRoutes({ prerendered: paths })))"
+  },
+  {
+    "name": "CLIENT",
+    "topic": "Nifra - Control APIs (one schema, every client)",
+    "slug": "control-api",
+    "code": "// client.ts\nimport { client } from \"@nifrajs/client\"\nimport type { app } from \"./control\"\n\nexport async function startTurn(origin: string, token: string, render: (seq: number, text: string) => void) {\n  const api = client<typeof app>(origin, {\n    headers: { authorization: `Bearer ${token}` },\n  })\n  const session = await api.session.create.post({ cwd: \"/work/repo\" })\n  if (!session.ok) throw new Error(`create failed: ${session.status}`)\n  const turn = await api.turn.send.post({ sessionId: session.data.id, message: \"Hello\" })\n  if (!turn.ok) throw new Error(`send failed: ${turn.status}`)\n\n  return api.turn.events.subscribe((event) => render(event.seq, event.text ?? \"\"), {\n    query: { turnId: turn.data.turnId },\n  })\n}"
   },
   {
     "name": "SERVER",
@@ -468,6 +486,12 @@
     "code": "// routes/index.backend.ts - resolve the locale + return only that catalog's messages.\nimport { negotiateLocale } from \"@nifrajs/i18n\"\nimport { t } from \"@nifrajs/schema\"\nimport { catalogs, locales } from \"../shared/catalogs\"\nimport type { Route } from \"./+types/index\"\n\n// A catalog is open-ended, so its schema is the explicit opt-out of the strict default.\nexport const loaderOutput = t.object({ locale: t.string(), messages: t.looseObject({}) })\nexport async function loader({ request }: Route.LoaderArgs) {\n  const locale = negotiateLocale(request, { locales, defaultLocale: \"en\", queryParam: \"lang\", cookie: \"lang\" })\n  return { locale, messages: catalogs[locale] }   // ?lang= → cookie → Accept-Language → default\n}"
   },
   {
+    "name": "TRANSLATED_DISPATCH",
+    "topic": "Nifra - i18n",
+    "slug": "i18n",
+    "code": "// routes/[...path].backend.ts, paired with routes/[...path].tsx rendering props.data.page.\n// A root catch-all receives /about, /fr/a-propos and /de/ueber-uns; it needs at least one segment.\nimport { notFound, rawHref, redirect } from \"@nifrajs/web\"\nimport { t } from \"@nifrajs/schema\"\nimport { urls } from \"../shared/i18n\"\nimport type { Route } from \"./+types/[...path]\"\n\nconst pages = new Map([[\"/about\", \"about\"], [\"/contact\", \"contact\"]])\nexport const loaderOutput = t.object({ page: t.string(), locale: t.string() })\nexport function loader({ request }: Route.LoaderArgs) {\n  const { pathname, search } = new URL(request.url)\n  const match = urls.matchSegment(urls.getPathLocale(pathname), pathname + search)\n  if (match.kind === \"not-found\") notFound()\n  if (match.kind === \"redirect\") return redirect(rawHref(match.location), { status: 308 })\n  const canonical = urls.unlocalizePathname(pathname).pathname.replace(/\\/$/, \"\") || \"/\"\n  const page = pages.get(canonical)\n  if (!page) notFound() // Includes unknown and draft-prefixed paths: never dispatch arbitrary input.\n  return { page, locale: urls.localeOf(pathname) }\n}"
+  },
+  {
     "name": "TRANSLATED_PATHNAMES",
     "topic": "Nifra - i18n",
     "slug": "i18n",
@@ -501,13 +525,13 @@
     "name": "CLIENT",
     "topic": "Nifra - Getting started",
     "slug": "index",
-    "code": "import { client } from \"@nifrajs/client\"\nimport type { app } from \"./server\"\n\n// The client infers the server's types - no codegen. Never throws: { data, error }.\nconst api = client<typeof app>(\"http://localhost:3000\")\nconst { data, error } = await api.users({ id: \"7\" }).get()\n//      ^? { id: string } | undefined"
+    "code": "import { client } from \"@nifrajs/client\"\nimport type { backend } from \"./backend/app\"\n\n// The client infers the server's types - no codegen. Never throws: { data, error }.\nexport function getUser(origin = \"http://localhost:3000\") {\n  const api = client<typeof backend>(origin)\n  return api.users({ id: \"7\" }).get()\n}"
   },
   {
     "name": "HELLO",
     "topic": "Nifra - Getting started",
     "slug": "index",
-    "code": "import { server } from \"@nifrajs/core/server\"\n\nserver()\n  .get(\"/\", () => ({ hello: \"world\" }))\n  .get(\"/users/:id\", (c) => ({ id: c.params.id }))\n  .listen(3000)"
+    "code": "// backend/app.ts\nimport { server } from \"@nifrajs/core/server\"\n\nexport const backend = server()\n  .get(\"/\", () => ({ hello: \"world\" }))\n  .get(\"/users/:id\", (c) => ({ id: c.params.id }))\n\nif (import.meta.main) backend.listen(3000)"
   },
   {
     "name": "LOADER",
@@ -819,7 +843,13 @@
     "name": "FORM",
     "topic": "Nifra - security & hardening",
     "slug": "security",
-    "code": "import { server } from \"@nifrajs/core/server\"\nimport { t } from \"@nifrajs/schema/form\"\n\nconst app = server()\n\napp.post(\n  \"/listings\",\n  {\n    body: t.form(\n      {\n        title: t.string({ minLength: 1, maxLength: 120 }),\n        price: t.integer({ minimum: 0 }), // form values arrive as text; \"1200\" becomes 1200\n        cover: t.file({ maxBytes: 5_000_000, accept: [\"image/png\", \"image/jpeg\"] }),\n        photos: t.array(t.file({ maxBytes: 5_000_000, accept: [\"image/*\"] }), { maxItems: 8 }),\n        floorPlan: t.optional(t.file({ accept: [\"application/pdf\"] })),\n      },\n      { maxFiles: 10, maxFields: 20 },\n    ),\n    bodyLimit: 50_000_000, // the default body cap is 1 MB: raise it on the routes that take files\n  },\n  (c) => {\n    const { title, cover, photos } = c.body // cover: File, photos: File[], floorPlan?: File\n    // Name the stored object yourself. `cover.name` is whatever the client typed.\n    const key = `${crypto.randomUUID()}.${cover.type === \"image/png\" ? \"png\" : \"jpg\"}`\n    return { title, key, photos: photos.length }\n  },\n)"
+    "code": "// listings.ts\nimport { server } from \"@nifrajs/core/server\"\nimport { t } from \"@nifrajs/schema/form\"\n\nexport const app = server().post(\n  \"/listings\",\n  {\n    body: t.form(\n      {\n        title: t.string({ minLength: 1, maxLength: 120 }),\n        price: t.integer({ minimum: 0 }), // form values arrive as text; \"1200\" becomes 1200\n        cover: t.file({ maxBytes: 5_000_000, accept: [\"image/png\", \"image/jpeg\"] }),\n        photos: t.array(t.file({ maxBytes: 5_000_000, accept: [\"image/*\"] }), { maxItems: 8 }),\n        floorPlan: t.optional(t.file({ accept: [\"application/pdf\"] })),\n      },\n      { maxFiles: 10, maxFields: 20 },\n    ),\n    bodyLimit: 50_000_000, // the default body cap is 1 MB: raise it on the routes that take files\n  },\n  (c) => {\n    const { title, cover, photos } = c.body // cover: File, photos: File[], floorPlan?: File\n    // Name the stored object yourself. `cover.name` is whatever the client typed.\n    const key = `${crypto.randomUUID()}.${cover.type === \"image/png\" ? \"png\" : \"jpg\"}`\n    return { title, key, photos: photos.length }\n  },\n)"
+  },
+  {
+    "name": "FORM_CLIENT",
+    "topic": "Nifra - security & hardening",
+    "slug": "security",
+    "code": "// upload.ts\nimport { client } from \"@nifrajs/client\"\nimport type { app } from \"./listings\"\n\nexport function upload(files: File[], origin = \"\") {\n  const [cover, ...photos] = files\n  if (!cover) throw new Error(\"Choose a cover photo\")\n  const api = client<typeof app>(origin)\n  return api.listings.post({ title: \"Two rooms by the park\", price: 1200, cover, photos })\n}"
   },
   {
     "name": "GATING",
@@ -939,7 +969,7 @@
     "name": "CLIENT",
     "topic": "Nifra - Types-first architecture",
     "slug": "types-first",
-    "code": "import { client } from \"@nifrajs/client\"\nimport type { app } from \"./server\"   // a TYPE import - server code never ships to the client\n\nconst api = client<typeof app>(\"https://api.example.com\")\n\nconst res = await api.users({ id: \"42\" }).get()   // path + params autocomplete, no codegen\nif (res.ok) {\n  res.data.name        // typed from the route's response schema\n} else {\n  res.error            // client-call failures are returned, never thrown\n}"
+    "code": "import { client } from \"@nifrajs/client\"\nimport type { app } from \"./server\"   // a TYPE import - server code never ships to the client\n\nexport async function userName(origin: string) {\n  const api = client<typeof app>(origin)\n  const res = await api.users({ id: \"42\" }).get()\n  if (res.ok) return res.data.name // typed from the route's response schema\n  return undefined\n}"
   },
   {
     "name": "INLINE",

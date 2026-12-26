@@ -96,12 +96,11 @@ const app = server().use(securityHeaders({
   hsts: { maxAge: 63072000, includeSubDomains: true, preload: true }, // opt in once HTTPS-only
 }))`
 
-const FORM = `import { server } from "@nifrajs/core/server"
+const FORM = `// listings.ts
+import { server } from "@nifrajs/core/server"
 import { t } from "@nifrajs/schema/form"
 
-const app = server()
-
-app.post(
+export const app = server().post(
   "/listings",
   {
     body: t.form(
@@ -124,19 +123,16 @@ app.post(
   },
 )`
 
-const FORM_CLIENT = `// doc-check: skip - fragment: \`app\` is the server above; \`input\` is a file input on your page.
+const FORM_CLIENT = `// upload.ts
 import { client } from "@nifrajs/client"
+import type { app } from "./listings"
 
-const api = client<typeof app>("https://api.example.com")
-const files = [...(input.files ?? [])]
-
-// A body that holds a File is sent as multipart/form-data. The call is typed like any other.
-const { data, error } = await api.listings.post({
-  title: "Two rooms by the park",
-  price: 1200,
-  cover: files[0],
-  photos: files.slice(1),
-})`
+export function upload(files: File[], origin = "") {
+  const [cover, ...photos] = files
+  if (!cover) throw new Error("Choose a cover photo")
+  const api = client<typeof app>(origin)
+  return api.listings.post({ title: "Two rooms by the park", price: 1200, cover, photos })
+}`
 
 const FORM_BYO = `// doc-check: skip - fragment: \`app\` is your server; zod is your own dependency.
 import { multipartBody } from "@nifrajs/core/multipart"

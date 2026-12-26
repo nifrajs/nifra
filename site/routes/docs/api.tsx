@@ -8,17 +8,20 @@ export const meta = docsMeta(
   "Build a typed JSON API with server()/defineContract + validate inputs with any Standard Schema, then consume it from a zero-codegen, never-throwing typed client.",
 )
 
-const INLINE = `// doc-check: skip - uses the third-party \`zod\` schema lib (any Standard Schema works); install it to run this.
+const INLINE = `// server.ts - install zod for this example.
 import { server } from "@nifrajs/core/server"
 import { z } from "zod"   // any Standard Schema works: zod, valibot, arktype…
 
 export const app = server()
   .get("/users/:id", (c) => ({ id: c.params.id }))                 // c.params is typed from the path
+  .get("/users/:id/posts/:postId", (c) => ({ postId: c.params.postId }))
+  .get("/files/:name.json", (c) => ({ name: c.params.name }))
   .post("/users", { body: z.object({ name: z.string().min(1) }) }, // body validated at the boundary
     (c) => ({ created: c.body.name }))                             // c.body is the validated type
   .get("/search", { query: z.object({ page: z.string() }) },       // query validated too
     (c) => ({ page: c.query.page }))
-  .listen(3000)`
+
+if (import.meta.main) app.listen(3000)`
 
 const CONTRACT = `// doc-check: skip - uses the third-party \`zod\` schema lib + an illustrative \`users\` repo; install zod to run this.
 import { defineContract, implement } from "@nifrajs/core/contract"
@@ -45,13 +48,15 @@ const CLIENT = `import { client } from "@nifrajs/client"
 import type { app } from "./server"
 
 // Infers the server's types directly - no codegen, no schema duplication.
-const api = client<typeof app>("https://api.example.com")
-
-const { data } = await api.users({ id: "1" }).get()         // path param → /users/1
-await api.users.post({ name: "Ada" })                       // POST body
-await api.search.get({ query: { page: "3" } })              // query string
-await api.users({ id: "1" }).posts({ postId: "2" }).get()   // nested params
-await api.files("report.json").get()                        // /files/:name.json → the segment as sent`
+export async function examples(origin: string) {
+  const api = client<typeof app>(origin)
+  const user = await api.users({ id: "1" }).get()
+  const created = await api.users.post({ name: "Ada" })
+  const search = await api.search.get({ query: { page: "3" } })
+  const post = await api.users({ id: "1" }).posts({ postId: "2" }).get()
+  const file = await api.files("report.json").get() // /files/:name.json
+  return { user, created, search, post, file }
+}`
 
 const RESULT = `// The client NEVER throws - every call returns a discriminated Result:
 const res = await api.users({ id: "1" }).get()

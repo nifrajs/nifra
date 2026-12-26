@@ -65,21 +65,23 @@ export const app = server()
 
 export const spec = toOpenAPI(app, { openapiVersion: "3.2.0", title: "Control API", version: "1.0.0" })`
 
-const CLIENT = `// doc-check: skip - fragment: app is the control server above, imported from its module.
+const CLIENT = `// client.ts
 import { client } from "@nifrajs/client"
+import type { app } from "./control"
 
-const api = client<typeof app>("http://127.0.0.1:4100", {
-  headers: { authorization: \`Bearer \${token}\` },
-})
+export async function startTurn(origin: string, token: string, render: (seq: number, text: string) => void) {
+  const api = client<typeof app>(origin, {
+    headers: { authorization: \`Bearer \${token}\` },
+  })
+  const session = await api.session.create.post({ cwd: "/work/repo" })
+  if (!session.ok) throw new Error(\`create failed: \${session.status}\`)
+  const turn = await api.turn.send.post({ sessionId: session.data.id, message: "Hello" })
+  if (!turn.ok) throw new Error(\`send failed: \${turn.status}\`)
 
-const session = await api.session.create.post({ cwd: "/work/repo" })
-if (!session.ok) throw new Error(\`create failed: \${session.status}\`)
-
-const subscription = api.turn.events.subscribe((event) => render(event.seq, event.text ?? ""), {
-  query: { turnId },
-  // After a dropped connection the client reconnects and sends Last-Event-ID itself.
-})
-// subscription.close() ends it.`
+  return api.turn.events.subscribe((event) => render(event.seq, event.text ?? ""), {
+    query: { turnId: turn.data.turnId },
+  })
+}`
 
 const EXPORT_SPEC = `// doc-check: skip - shell commands, not TypeScript.
 // Write the document at build time, then hand it to any OpenAPI 3.2 generator.
@@ -140,6 +142,10 @@ export default function ControlApi() {
       </p>
 
       <h2>The TypeScript client</h2>
+<p>
+  Save the server as <code>control.ts</code>. Pass its trusted origin, the token and a render
+  callback to <code>startTurn</code>. Call <code>close()</code> on the returned subscription when done.
+</p>
       <CodeBlock code={CLIENT} />
       <p>
         Every call is typed from the server's routes, with no generated code. A call returns a 

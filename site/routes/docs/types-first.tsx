@@ -49,13 +49,11 @@ export const app = server().get("/users/:id", GetUser, (c) => {
 const CLIENT = `import { client } from "@nifrajs/client"
 import type { app } from "./server"   // a TYPE import - server code never ships to the client
 
-const api = client<typeof app>("https://api.example.com")
-
-const res = await api.users({ id: "42" }).get()   // path + params autocomplete, no codegen
-if (res.ok) {
-  res.data.name        // typed from the route's response schema
-} else {
-  res.error            // client-call failures are returned, never thrown
+export async function userName(origin: string) {
+  const api = client<typeof app>(origin)
+  const res = await api.users({ id: "42" }).get()
+  if (res.ok) return res.data.name // typed from the route's response schema
+  return undefined
 }`
 
 const OPENAPI = `import { server } from "@nifrajs/core/server"
