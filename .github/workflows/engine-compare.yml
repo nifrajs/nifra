@@ -1,7 +1,7 @@
 name: Engine compare
 
-# x86: the forked httparse against upstream by instruction count, then the engine with it against
-# main on the ranked routes, with morojs-engine and apex.
+# x86: main, the release PGO recipe, and PGO with the forked httparse on the ranked routes, with
+# morojs-engine and apex.
 on:
   workflow_dispatch:
     inputs:
@@ -60,51 +60,6 @@ jobs:
           fi
           grep -m1 -A6 'ERROR: AddressSanitizer: heap-buffer-overflow' control.log
 
-  parser:
-    if: ${{ !inputs.control }}
-    name: parser instructions
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: perf/engine-httparse-fork
-          persist-credentials: false
-
-      - name: Count instructions and time per parse
-        working-directory: native/nifra-engine
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y valgrind
-          cargo build --release --locked -p nifra-http --example head_bench
-          bench=target/release/examples/head_bench
-          total() {
-            valgrind --tool=callgrind --callgrind-out-file=/dev/null "$bench" "$@" 2>&1 >/dev/null |
-              awk '/Collected/ { print $4 }'
-          }
-          {
-            lscpu | grep 'Model name'
-            echo
-            echo '| head | parser | instructions per parse | ns per parse (median of 7) |'
-            echo '|---|---|---:|---:|'
-            for head in get post browser cookie; do
-              for parser in upstream fork; do
-                base=$(total "$parser" "$head" 0)
-                run=$(total "$parser" "$head" 100000)
-                ns=$(for _ in 1 2 3 4 5 6 7; do "$bench" "$parser" "$head" 5000000; done | sort -n | sed -n 4p)
-                echo "| $head | $parser | $(( (run - base) / 100000 )) | $ns |"
-              done
-            done
-          } | tee parser.md
-          cat parser.md >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: parser-instructions
-          path: native/nifra-engine/parser.md
-          if-no-files-found: error
-
   profile:
     if: ${{ inputs.profile && !inputs.control }}
     name: static route profile
@@ -126,9 +81,19 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: perf/engine-httparse-fork
-          path: addon-branch
+          ref: perf/engine-release-pgo
+          path: addon-pgo
           persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: perf/engine-pgo-fork
+          path: addon-combo
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -175,17 +140,39 @@ jobs:
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: |
           set -euo pipefail
-          for name in main:addon-src fork:addon-branch; do
-            dir="${name#*:}/native/nifra-engine"
-            cargo build --release --locked -p nifra-napi --manifest-path "$dir/Cargo.toml"
-            cp "$dir/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_${name%:*}.node"
+          rustup component add llvm-tools-preview
+          src=addon-src/native/nifra-engine
+          cargo build --release --locked -p nifra-napi --manifest-path "$src/Cargo.toml"
+          cp "$src/target/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_main.node"
+          for name in pgo combo; do
+            tree="$GITHUB_WORKSPACE/addon-$name"
+            (cd "$tree" && bun install --frozen-lockfile && bun run build && bun run --filter '@nifrajs/node-engine' build)
+            # The two commands release.yml runs: train, then build with the profile.
+            (cd "$tree" && TARGET_CPU="" PGO_PROFDATA_OUT="$RUNNER_TEMP/$name.profdata" \
+              native/nifra-engine/scripts/build-pgo.sh "node scripts/pgo-workload.mjs")
+            RUSTFLAGS="--remap-path-prefix=$tree=nifra -C profile-use=$RUNNER_TEMP/$name.profdata" \
+              cargo build --release --locked -p nifra-napi --manifest-path "$tree/native/nifra-engine/Cargo.toml" \
+              --target x86_64-unknown-linux-gnu --target-dir "$RUNNER_TEMP/target-$name"
+            cp "$RUNNER_TEMP/target-$name/x86_64-unknown-linux-gnu/release/libnifra_napi.so" "$RUNNER_TEMP/nifra_$name.node"
           done
+
+      - name: Test the engine on the combined addon
+        working-directory: addon-combo
+        run: |
+          export NIFRA_RUST_ENGINE_PATH="$RUNNER_TEMP/nifra_combo.node"
+          bun run scripts/link-for-node.ts
+          failed=""
+          for file in packages/node-engine/test-node/*.test.ts packages/node-engine/test-node/blackbox/*.test.mjs packages/node-engine/test/rust-runtime.test.mjs; do
+            timeout -k 10 240 node --test --test-timeout=120000 "$file" >> "$RUNNER_TEMP/node-tests.log" 2>&1 || failed="$failed $file"
+          done
+          grep -E '^. (tests|pass|fail|skipped) ' "$RUNNER_TEMP/node-tests.log" | awk '{s[$2]+=$3} END{for(k in s) print k"="s[k]}' | tee "$RUNNER_TEMP/tests.txt"
+          echo "failed files:${failed:- none}" | tee -a "$RUNNER_TEMP/tests.txt"
 
       - name: Runner identity
         run: |
           mkdir -p bench-out
           {
-            printf 'run_id=%s\nmain=%s\nbranch=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)" "$(git -C addon-branch rev-parse HEAD)"
+            printf 'run_id=%s\nmain=%s\nbranch=%s\n' "$GITHUB_RUN_ID" "$(git -C addon-src rev-parse HEAD)" "$(git -C addon-combo rev-parse HEAD)"
             date -u +%FT%TZ
             node --version
             rustc --version
@@ -194,11 +181,12 @@ jobs:
             find "$RUNNER_TEMP/apps/moro/node_modules" -name '*.node' -exec file {} +
             uname -srm
             lscpu
+            cat "$RUNNER_TEMP/tests.txt"
           } | tee bench-out/metadata.txt
 
       - name: Profile
         run: |
-          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_FORK="$RUNNER_TEMP/nifra_fork.node" \
+          APPS="$RUNNER_TEMP/apps" LOAD="$RUNNER_TEMP/load" ADDON_MAIN="$RUNNER_TEMP/nifra_main.node" ADDON_PGO="$RUNNER_TEMP/nifra_pgo.node" ADDON_COMBO="$RUNNER_TEMP/nifra_combo.node" \
             node bench/profiling/static-profile.mjs
 
       - name: Summary
