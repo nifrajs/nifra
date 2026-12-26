@@ -60,7 +60,10 @@ jobs:
         # Outside the checkout: the repository's workspace globs would claim apps/nifra.
         run: |
           cd "$RUNNER_TEMP"
-          fetch() { mkdir -p "$(dirname "$2")" && curl -fsSL --retry 5 --retry-all-errors "$UPSTREAM/$1" -o "$2"; }
+          git init -q upstream
+          git -C upstream fetch -q --depth 1 https://github.com/the-benchmarker/web-frameworks "${UPSTREAM##*/}"
+          git -C upstream checkout -q FETCH_HEAD
+          fetch() { mkdir -p "$(dirname "$2")" && cp "upstream/$1" "$2"; }
           for pair in nifra:nifra-node-rust moro:morojs-engine; do
             for file in app.mjs cluster.mjs package.json; do
               fetch "javascript/${pair#*:}/$file" "apps/${pair%:*}/$file"
