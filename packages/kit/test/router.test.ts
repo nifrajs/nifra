@@ -163,3 +163,229 @@ test("mixed siblings are ordered on insertion and shared across methods", () => 
   expect(r.find("GET", "/17.txt")).toMatchObject({ payload: 2 })
   expect(r.find("POST", "/17.json")).toMatchObject({ payload: 3 })
 })
+
+test("compiled dispatch preserves declaration order, precedence, 405, HEAD, custom methods, and late add()", () => {
+  const r = new Router<string>()
+  r.add("GET", "/", "root")
+  r.add("GET", "/health", "health")
+  r.add("GET", "/users/:id", "user")
+  r.add("GET", "/users/:id/posts", "user-posts")
+  r.add("GET", "/users/:id/posts/:postId", "user-post")
+  r.add("POST", "/users/:id/posts/:postId", "create-user-post")
+  r.add("PUT", "/api/v1/:a/:b/:c/:d", "four-params")
+  r.add("DELETE", "/a/:x/c/f", "static-end-param")
+  r.add("PROPFIND", "/dav/*path", "dav")
+  r.add("GET", "/a/*rest", "wild")
+  r.add("GET", "/café/:id", "cafe")
+
+  // Declaration order and fresh params objects
+  const m1 = r.find("GET", "/users/1/posts/2")
+  const m2 = r.find("GET", "/users/3/posts/4")
+  expect(m1).toEqual({
+    found: true,
+    payload: "user-post",
+    params: { id: "1", postId: "2" },
+  })
+  expect(m2).toEqual({
+    found: true,
+    payload: "user-post",
+    params: { id: "3", postId: "4" },
+  })
+  if (m1.found && m2.found) {
+    expect(Object.keys(m1.params)).toEqual(["id", "postId"])
+    expect(m1.params).not.toBe(m2.params)
+  }
+
+  // Deep linear chain, static-ending param route, wildcard, custom method, non-ASCII static prefix
+  expect(r.find("PUT", "/api/v1/p/q/r/s")).toEqual({
+    found: true,
+    payload: "four-params",
+    params: { a: "p", b: "q", c: "r", d: "s" },
+  })
+  expect(r.find("DELETE", "/a/mid/c/f")).toEqual({
+    found: true,
+    payload: "static-end-param",
+    params: { x: "mid" },
+  })
+  // Falls through DELETE /a/:x/c/f to GET /a/*rest -> exact 405 reporting.
+  expect(r.find("DELETE", "/a/mid/c/f/extra")).toEqual({
+    found: false,
+    reason: "method-not-allowed",
+    allowed: ["GET", "HEAD"],
+  })
+  expect(r.find("PROPFIND", "/dav/dir/file.txt")).toEqual({
+    found: true,
+    payload: "dav",
+    params: { path: "dir/file.txt" },
+  })
+  expect(r.find("GET", "/a/")).toEqual({ found: true, payload: "wild", params: { rest: "" } })
+  expect(r.find("GET", "/caf%C3%A9/9")).toEqual({
+    found: true,
+    payload: "cafe",
+    params: { id: "9" },
+  })
+
+  // Empty segment and trailing slash remain strict
+  expect(r.find("GET", "/users/")).toEqual({ found: false, reason: "not-found" })
+  expect(r.find("GET", "/users//posts/2")).toEqual({ found: false, reason: "not-found" })
+  expect(r.find("GET", "/users/1/posts/2/")).toEqual({ found: false, reason: "not-found" })
+
+  // Implicit HEAD fallback and 405 allowed list
+  expect(r.find("HEAD", "/health")).toEqual({ found: true, payload: "health", params: {} })
+  expect(r.find("HEAD", "/users/42")).toEqual({
+    found: true,
+    payload: "user",
+    params: { id: "42" },
+  })
+  const m405 = r.find("PATCH", "/users/1/posts/2")
+  expect(m405.found).toBe(false)
+  if (!m405.found && m405.reason === "method-not-allowed") {
+    expect(m405.allowed.sort()).toEqual(["GET", "HEAD", "POST"])
+  } else {
+    throw new Error("expected method-not-allowed")
+  }
+  expect(r.find("GET", "/missing/123")).toEqual({ found: false, reason: "not-found" })
+
+  // Late add() invalidates compiled matchers: explicit HEAD, static over param, mixed sibling
+  r.add("HEAD", "/users/:id", "head-user")
+  expect(r.find("HEAD", "/users/42")).toEqual({
+    found: true,
+    payload: "head-user",
+    params: { id: "42" },
+  })
+  expect(r.find("HEAD", "/health")).toEqual({ found: true, payload: "health", params: {} })
+
+  r.add("GET", "/users/me", "me")
+  expect(r.find("GET", "/users/me")).toEqual({ found: true, payload: "me", params: {} })
+
+  r.add("GET", "/users/:name.json", "user-json")
+  expect(r.find("GET", "/users/ada.json")).toEqual({
+    found: true,
+    payload: "user-json",
+    params: { name: "ada" },
+  })
+  expect(r.find("GET", "/users/me")).toEqual({ found: true, payload: "me", params: {} })
+  expect(r.find("GET", "/users/42")).toEqual({
+    found: true,
+    payload: "user",
+    params: { id: "42" },
+  })
+})
+
+test("compiled dispatch preserves backtracking across static, param, and wildcard siblings", () => {
+  const r = new Router<string>()
+  r.add("GET", "/a/b/c/d", "s-d")
+  r.add("GET", "/a/b/:y/z", "p-yz")
+  r.add("GET", "/a/:x/c/f", "p-xf")
+  r.add("GET", "/a/*rest", "wild")
+
+  expect(r.find("GET", "/a/b/c/d")).toEqual({ found: true, payload: "s-d", params: {} })
+  expect(r.find("GET", "/a/b/q/z")).toEqual({ found: true, payload: "p-yz", params: { y: "q" } })
+  expect(r.find("GET", "/a/b/c/f")).toEqual({ found: true, payload: "p-xf", params: { x: "b" } })
+  expect(r.find("GET", "/a/b/c/other")).toEqual({
+    found: true,
+    payload: "wild",
+    params: { rest: "b/c/other" },
+  })
+})
+
+test("compiled dispatch supports wide fan-out beyond jump span (>64 ASCII range)", () => {
+  const r = new Router<string>()
+  r.add("GET", "/api/!bang/:id", "bang")
+  r.add("GET", "/api/~tilde/:id", "tilde")
+  r.add("GET", "/api/a/:id", "alpha")
+  expect(r.find("GET", "/api/!bang/1")).toEqual({
+    found: true,
+    payload: "bang",
+    params: { id: "1" },
+  })
+  expect(r.find("GET", "/api/~tilde/2")).toEqual({
+    found: true,
+    payload: "tilde",
+    params: { id: "2" },
+  })
+  expect(r.find("GET", "/api/a/3")).toEqual({ found: true, payload: "alpha", params: { id: "3" } })
+})
+
+test("a rejected duplicate or conflicting add leaves compiled dispatch unchanged", () => {
+  const r = new Router<string>()
+  r.add("GET", "/u/:id", "orig")
+  expect(r.find("GET", "/u/7")).toEqual({ found: true, payload: "orig", params: { id: "7" } })
+  expect(() => r.add("GET", "/u/:id", "dup")).toThrow(RouteConfigError)
+  expect(() => r.add("POST", "/u/:userId", "conflict")).toThrow(RouteConfigError)
+  expect(r.find("GET", "/u/7")).toEqual({ found: true, payload: "orig", params: { id: "7" } })
+  expect(r.find("POST", "/u/7")).toEqual({
+    found: false,
+    reason: "method-not-allowed",
+    allowed: ["GET", "HEAD"],
+  })
+})
+
+test("compiled mixed segments preserve specificity, constraints, and 404/405 with uncovered non-GET shapes", () => {
+  const r = new Router<string>()
+  // Non-GET dynamic route added BEFORE any GET route.
+  r.add("PUT", "/only-put/:id", "put-id")
+  r.add("GET", "/files/fixed.json", "static-json")
+  r.add("GET", "/files/:name.json", "mixed-json")
+  r.add("GET", "/files/:name.txt", "mixed-txt")
+  r.add("GET", "/files/:fallback", "param-fallback")
+  r.add("GET", "/v:major.:minor/info", "mixed-2p")
+  r.add("GET", "/tag/:slug{[a-z]+}", "constrained")
+  r.add("GET", "/post-:id/comments", "mixed-sub")
+
+  expect(r.find("GET", "/files/fixed.json")).toEqual({
+    found: true,
+    payload: "static-json",
+    params: {},
+  })
+  expect(r.find("GET", "/files/report.json")).toEqual({
+    found: true,
+    payload: "mixed-json",
+    params: { name: "report" },
+  })
+  expect(r.find("GET", "/files/a.json.json")).toEqual({
+    found: true,
+    payload: "mixed-json",
+    params: { name: "a.json" },
+  })
+  expect(r.find("GET", "/files/notes.txt")).toEqual({
+    found: true,
+    payload: "mixed-txt",
+    params: { name: "notes" },
+  })
+  expect(r.find("GET", "/files/.json")).toEqual({
+    found: true,
+    payload: "param-fallback",
+    params: { fallback: ".json" },
+  })
+  expect(r.find("GET", "/v12.34/info")).toEqual({
+    found: true,
+    payload: "mixed-2p",
+    params: { major: "12", minor: "34" },
+  })
+  expect(r.find("GET", "/v12.34/other")).toEqual({ found: false, reason: "not-found" })
+  expect(r.find("GET", "/tag/hello")).toEqual({
+    found: true,
+    payload: "constrained",
+    params: { slug: "hello" },
+  })
+  expect(r.find("GET", "/tag/HELLO")).toEqual({ found: false, reason: "not-found" })
+  expect(r.find("GET", "/post-42/comments")).toEqual({
+    found: true,
+    payload: "mixed-sub",
+    params: { id: "42" },
+  })
+  // Non-GET shape added before GET must still return 405 until GET covers it.
+  expect(r.find("GET", "/only-put/99")).toEqual({
+    found: false,
+    reason: "method-not-allowed",
+    allowed: ["PUT"],
+  })
+  r.add("GET", "/only-put/:id", "get-id")
+  expect(r.find("GET", "/only-put/99")).toEqual({
+    found: true,
+    payload: "get-id",
+    params: { id: "99" },
+  })
+  expect(r.find("GET", "/only-put/99/extra")).toEqual({ found: false, reason: "not-found" })
+})
