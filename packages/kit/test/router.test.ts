@@ -29,6 +29,38 @@ test("each param is an own property of a plain object, walked or cached", () => 
   }
 })
 
+test("several params keep declaration order and take nothing from an earlier longer match", () => {
+  const router = new Router<string>()
+  router.add("GET", "/a/:first/:second/:third", "three")
+  router.add("GET", "/b/:x{[0-9]+}.:y/:z", "mixed")
+  router.add("GET", "/b/*rest", "rest")
+  const entries = (path: string) => {
+    const match = router.find("GET", path)
+    if (!match.found) throw new Error(`no match for ${path}`)
+    return [match.payload, Object.entries(match.params)]
+  }
+  for (let i = 0; i < 3; i++) {
+    expect(entries("/a/1/2/3")).toEqual([
+      "three",
+      [
+        ["first", "1"],
+        ["second", "2"],
+        ["third", "3"],
+      ],
+    ])
+    expect(entries("/b/7.css/last")).toEqual([
+      "mixed",
+      [
+        ["x", "7"],
+        ["y", "css"],
+        ["z", "last"],
+      ],
+    ])
+    // The mixed branch dead-ends after its capture, so the wildcard answers with its own alone.
+    expect(entries("/b/7.css/last/more")).toEqual(["rest", [["rest", "7.css/last/more"]]])
+  }
+})
+
 test("compiled patterns round-trip through both the trie and standalone matcher", () => {
   for (const [path, params] of [
     ["/", {}],
