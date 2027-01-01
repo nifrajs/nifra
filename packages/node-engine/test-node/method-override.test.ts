@@ -44,18 +44,20 @@ function overH2(port: number, fields: Record<string, string>): Promise<[number, 
   })
 }
 
-async function overH1(port: number, fields: string): Promise<[number, string]> {
+async function overH1(port: number, fields: string, body: string): Promise<[number, string]> {
   const reply = parseHead(
-    await raw(
-      port,
-      `POST /items HTTP/1.1\r\nHost: a\r\nConnection: close\r\n${fields}Content-Length: 1\r\n\r\nx`,
-    ),
+    await raw(port, `POST /items HTTP/1.1\r\nHost: a\r\nConnection: close\r\n${fields}${body}`),
   )
   return [reply.status, reply.body]
 }
 
 for (const streamRequestBodies of [false, true]) {
   const bodies = streamRequestBodies ? "streamed" : "buffered"
+  // A body that arrives whole with its head is buffered either way; only chunked framing streams it.
+  const h1Body = streamRequestBodies
+    ? "Transfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n"
+    : "Content-Length: 1\r\n\r\nx"
+  const h1 = (port: number, fields: string) => overH1(port, fields, h1Body)
 
   test(`${bodies} bodies: an override header is refused and its absence is reported`, async () => {
     const running = await serve(app(), {
@@ -67,17 +69,17 @@ for (const streamRequestBodies of [false, true]) {
     try {
       const { port } = running
       const clean: [number, string] = [200, '{"lacks":true}']
-      assert.deepEqual(await overH1(port, ""), clean)
+      assert.deepEqual(await h1(port, ""), clean)
       assert.deepEqual(await overH2(port, {}), clean)
       for (const name of NAMES) {
-        assert.equal((await overH1(port, `${name}: DELETE\r\n`))[0], 400, `h1 ${name}`)
+        assert.equal((await h1(port, `${name}: DELETE\r\n`))[0], 400, `h1 ${name}`)
         assert.equal((await overH2(port, { [name]: "DELETE" }))[0], 400, `h2 ${name}`)
         // An empty value names no method, so it is served, and reported as present.
         const present: [number, string] = [200, '{"lacks":false}']
-        assert.deepEqual(await overH1(port, `${name}:\r\n`), present, `h1 empty ${name}`)
+        assert.deepEqual(await h1(port, `${name}:\r\n`), present, `h1 empty ${name}`)
         assert.deepEqual(await overH2(port, { [name]: "" }), present, `h2 empty ${name}`)
         // Repeated lines are joined with a comma, which is a value.
-        assert.equal((await overH1(port, `${name}:\r\n${name}:\r\n`))[0], 400, `twice ${name}`)
+        assert.equal((await h1(port, `${name}:\r\n${name}:\r\n`))[0], 400, `twice ${name}`)
       }
     } finally {
       await running.stop({ drainMs: 0 })
