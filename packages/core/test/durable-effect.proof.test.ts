@@ -47,7 +47,8 @@ describe("durable effect journal proofs", () => {
       initial: { s: "absent", starts: 0, wasCommitted: false, wasFailed: false },
       events: EVENTS,
       transition: (state, event) => {
-        const step = table.get(`${state.s}:${event}`) as { to: State; accepted: boolean }
+        const step = table.get(`${state.s}:${event}`)
+        if (step === undefined) throw new Error(`unobserved transition ${state.s}:${event}`)
         const started = event === "executing" && step.accepted
         return {
           s: step.to,

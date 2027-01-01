@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { defineStateMachine, verifyStateMachine } from "../../verify-core/src/index.ts"
-import { createStepCatalog, OrchestrationHost, type RunPlan } from "../src/orchestration/index.ts"
+import {
+  createStepCatalog,
+  OrchestrationHost,
+  OrchestrationStateError,
+  type RunPlan,
+} from "../src/orchestration/index.ts"
 
 // The transition table is observed on the real host: each trace is replayed on a fresh instance.
 const EVENTS = ["start", "pause", "resume", "cancel", "pass", "fail", "reject"] as const
@@ -76,7 +81,8 @@ async function replay(trace: readonly Event[]): Promise<Observed> {
         else current.resolve(event === "pass")
       }
     } catch (error) {
-      if ((error as { code?: string }).code !== "E_ILLEGAL_TRANSITION") throw error
+      if (!(error instanceof OrchestrationStateError) || error.code !== "E_ILLEGAL_TRANSITION")
+        throw error
     }
     await flush()
     const after = host.inspect(runId)
@@ -105,19 +111,20 @@ async function replay(trace: readonly Event[]): Promise<Observed> {
 }
 
 async function explore() {
-  const table = new Map<string, Partial<Record<Event, string>>>()
+  const table = new Map<string, Partial<Record<Event, Observed>>>()
   const first = new Map<string, readonly Event[]>()
   const initial = await replay([])
   const queue: (readonly Event[])[] = [[]]
   first.set(JSON.stringify(initial), [])
-  while (queue.length > 0) {
-    const trace = queue.shift() as readonly Event[]
+  // The queue grows while it is walked, which gives the breadth-first order.
+  for (const trace of queue) {
     const key = JSON.stringify(await replay(trace))
-    const row: Partial<Record<Event, string>> = {}
+    const row: Partial<Record<Event, Observed>> = {}
     table.set(key, row)
     for (const event of EVENTS) {
-      const next = JSON.stringify(await replay([...trace, event]))
-      row[event] = next
+      const observed = await replay([...trace, event])
+      const next = JSON.stringify(observed)
+      row[event] = observed
       if (!first.has(next)) {
         first.set(next, [...trace, event])
         queue.push([...trace, event])
@@ -134,8 +141,11 @@ describe("orchestration run lifecycle proofs", () => {
       id: "orchestration-run",
       initial,
       events: EVENTS,
-      transition: (state, event) =>
-        JSON.parse(table.get(JSON.stringify(state))?.[event] as string) as Observed,
+      transition: (state, event) => {
+        const next = table.get(JSON.stringify(state))?.[event]
+        if (next === undefined) throw new Error(`unobserved transition on ${event}`)
+        return next
+      },
       invariants: {
         terminalFrozen: (s) => !s.thawed,
         settledIffTerminal: (s) => s.settled === TERMINAL.has(s.state),
