@@ -112,6 +112,7 @@ export function commandRunner(command: readonly string[]): NpmRunner {
       cwd,
       stdout: "pipe",
       stderr: "inherit",
+      // biome-ignore lint/plugin/noConditionalEmptyObjectSpread: preserves exactOptionalPropertyTypes without emitting undefined keys.
       ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
       killSignal: "SIGKILL",
     })
