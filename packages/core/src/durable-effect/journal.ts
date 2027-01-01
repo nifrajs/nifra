@@ -141,6 +141,9 @@ export function createDurableEffectJournal(
         throw new TypeError("durable effect errorCode is invalid")
       const record = await current(effectId)
       const to = input.began ? "unknown" : "failed"
+      // A settled record keeps its outcome: a commit whose acknowledgement was lost reaches here too.
+      if (record.state !== "admission" && record.state !== "executing")
+        throw new DurableEffectTransitionError(effectId, `${record.state}->${to}`)
       const next = durableEffectProtocol.transition(record, {
         effectId,
         version: record.version,

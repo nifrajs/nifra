@@ -464,7 +464,7 @@ Every public export of every package and documented subpath - name, kind, signat
   Caller-owned sink for raw payloads - the ONLY place payload bytes leave transient execution. The public repo ships only a discarding no-op and a disposable in-memory test port. No public implementation persists.
 - **ArtifactRef** _(interface)_ - `interface ArtifactRef`
   A content-free pointer to a payload the caller chose to retain out of band.
-- **BOUNDARY_COMMANDS** _(const)_ - `BOUNDARY_COMMANDS: readonly ["list", "inspect", "approve", "deny", "assign", "resolve", "expire", "cancel"]`
+- **BOUNDARY_COMMANDS** _(const)_ - `BOUNDARY_COMMANDS: readonly ["list", "inspect", "approve", "deny", "assign", "accept", "decline", "resolve", "expire", "cancel"]`
   The negotiated command surface for the inbox: a superset of {@link BoundaryOp} plus the read verbs `list` and `inspect`. A host advertises the subset it supports; a client drives only the granted commands. Order here is the canonical advertisement order.
 - **BoundaryCommand** _(type)_ - `type BoundaryCommand = (typeof BOUNDARY_COMMANDS)[number]`
 - **BoundaryKind** _(type)_ - `type BoundaryKind = "approval" | "handoff"`

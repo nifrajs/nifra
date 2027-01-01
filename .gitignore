@@ -119,3 +119,4 @@ packages/cli/test/.db-tool-*/
 
 # Ahead-of-time Elysia bundles (generated)
 /bench/.elysia-aot/
+/react-prs

@@ -291,7 +291,10 @@ export class OrchestrationHost {
     void this.drive(run)
   }
 
-  /** `running` -> `paused`. Takes effect at the next layer boundary; in-flight nodes finish. */
+  /**
+   * `running` -> `paused`. In-flight nodes finish; the run then holds before the next layer, or
+   * before succeeding when that layer was the last.
+   */
   pause(runId: string): void {
     const run = this.require(runId)
     this.transition(run, "pause", ["running"], "paused")
@@ -414,6 +417,8 @@ export class OrchestrationHost {
           return
         }
       }
+      // The last layer has no next boundary, so a pause taken during it is honoured here.
+      while (run.state === "paused") await run.gate?.promise
       if (!isTerminal(run.state)) run.state = "succeeded"
     } finally {
       if (!isTerminal(run.state)) run.state = "failed"
