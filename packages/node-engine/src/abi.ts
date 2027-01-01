@@ -27,6 +27,7 @@ export const FLAG_HAS_CT = 1 << 13
 export const FLAG_STREAM_BODY = 1 << 14
 export const FLAG_HAS_HOST = 1 << 15
 export const FLAG_HAS_QUERY = 1 << 16
+export const FLAG_NO_METHOD_OVERRIDE = 1 << 17
 
 export const DEFAULT_DRAIN_MS = 10_000
 export const DRAIN_POLL_MS = 10

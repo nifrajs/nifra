@@ -1467,7 +1467,7 @@ export function buildFusedLifecycleRunner<Ctx>(
 export function hasMethodOverrideHeader(source: RequestSource): boolean {
   // Returning before any header read spares GET/HEAD the runtime's `Headers` materialization.
   const { method } = source
-  if (method === "GET" || method === "HEAD") return false
+  if (method === "GET" || method === "HEAD" || source.lacksMethodOverride === true) return false
   // An empty value names no method, and uWS cannot tell it from an absent header.
   return Boolean(
     headerOf(source, "x-http-method-override") ||

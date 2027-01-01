@@ -73,7 +73,8 @@ impl<'a> BatchPacker<'a> {
         let mut flags = (req.method_idx as u32) & abi::METHOD_MASK;
         if !body_slice.is_empty() {
             flags |= abi::FLAG_HAS_BODY;
-            if body_slice.is_ascii() {
+            // Only an inline body is decoded from the batch, so only that one is worth scanning.
+            if inline_body && body_slice.is_ascii() {
                 flags |= abi::FLAG_IS_ASCII_BODY;
             }
         }

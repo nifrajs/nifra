@@ -876,3 +876,34 @@ fn cached_fast_routes_frame_as_the_uncached_ones_do() {
     }
     assert!(!routes.try_match_get_at("/missing", sec, &now, &mut Vec::new()));
 }
+
+#[test]
+fn reports_a_method_override_field_under_any_of_its_names() {
+    let parsed = |field: &str| {
+        let raw = format!("POST / HTTP/1.1\r\nHost: a\r\n{field}Content-Length: 0\r\n\r\n");
+        let ParseStatus::Complete(request) =
+            parse_http1(raw.as_bytes(), ParseLimits::default()).unwrap()
+        else {
+            panic!("expected complete");
+        };
+        request.method_override
+    };
+    for name in [
+        "x-http-method-override",
+        "X-Method-Override",
+        "x-HTTP-method",
+    ] {
+        assert!(parsed(&format!("{name}: DELETE\r\n")), "{name}");
+        // Whether a value counts is the server's call; the field being there is enough here.
+        assert!(parsed(&format!("{name}:\r\n")), "{name} empty");
+    }
+    // Same lengths as the three names, so the length check alone would take them.
+    for name in [
+        "x-http-method-overrid_",
+        "x-method-overrid_",
+        "x-http-metho_",
+    ] {
+        assert!(!parsed(&format!("{name}: DELETE\r\n")), "{name}");
+    }
+    assert!(!parsed(""));
+}
