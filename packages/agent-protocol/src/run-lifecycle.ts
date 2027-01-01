@@ -360,6 +360,8 @@ export const BOUNDARY_COMMANDS = [
   "approve",
   "deny",
   "assign",
+  "accept",
+  "decline",
   "resolve",
   "expire",
   "cancel",

@@ -262,10 +262,13 @@ export function createSagaEngine(options: SagaEngineOptions): SagaEngine {
                 const index = record.steps.findIndex((candidate) => candidate.effectId === effectId)
                 // The step was never recorded: its intent write lost a race, so it never ran.
                 if (index < 0) throw new SagaConcurrencyError(sagaId)
+                // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The step was found or indexed inside the validated steps array.
+                const stored = record.steps[index] as SagaStepRecord
+                // The commit write landed and its acknowledgement was lost: keep it, so rollback sees it.
+                if (stored.state === "committed") return
                 const known = failure.error instanceof SagaStepNotCommittedError || !failure.began
                 const failed = {
-                  // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: The step was found or indexed inside the validated steps array.
-                  ...(record.steps[index] as SagaStepRecord),
+                  ...stored,
                   state: known ? ("failed" as const) : ("ambiguous" as const),
                   errorCode:
                     failure.error instanceof SagaStepNotCommittedError
