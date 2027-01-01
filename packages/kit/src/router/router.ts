@@ -144,25 +144,20 @@ function insertText<T>(node: RouteNode<T>, text: string): RouteNode<T> {
   }
   return insertText(child, text.slice(shared))
 }
-// The params of the match being built. A match is synchronous and only a successful branch writes,
-// so one slot serves every router and a dead end leaves nothing to undo.
-let captured: Record<string, string> = EMPTY_PARAMS
+// The values of the match being built. A match is synchronous and only a successful branch writes,
+// so one list serves every router and a dead end leaves nothing to undo. Entries past the matched
+// route's names are left from earlier matches and never read.
+const captured: string[] = []
 let unfilled = 0
 
-/** Start the params of a matched route, with its keys already in declaration order. */
+/** Start the values of a matched route. They arrive last-first as the match returns. */
 function open<T>(terminal: Terminal<T>): Terminal<T> {
-  const names = terminal.paramNames
-  unfilled = names.length
-  captured = unfilled === 0 ? EMPTY_PARAMS : {}
-  // Values arrive last-first as the match returns; one key alone needs no placeholder.
-  if (unfilled > 1) for (let i = 0; i < unfilled; i++) captured[names[i]!] = ""
+  unfilled = terminal.paramNames.length
   return terminal
 }
 /** Store the value of the last param still empty. */
-function fill<T>(terminal: Terminal<T>, value: string): void {
-  // Assigned, not a computed-key literal, which V8 makes several times slower once routes use
-  // different names. Assignment is safe because registration refuses `__proto__`.
-  captured[terminal.paramNames[--unfilled]!] = value
+function fill(value: string): void {
+  captured[--unfilled] = value
 }
 
 /** Match below a node whose own text ends at `at`, backtracking in segment specificity order:
@@ -213,14 +208,14 @@ function matchNode<T>(
         if (!matchMixedSegment(child.shape, seg, values, child.checked)) continue
         const found = matchNode(child.node, path, end, len)
         if (found === undefined) continue
-        for (let i = values.length - 1; i >= 0; i--) fill(found, values[i]!)
+        for (let i = values.length - 1; i >= 0; i--) fill(values[i]!)
         return found
       }
     }
     if (paramChild !== undefined) {
       const found = matchNode(paramChild, path, end, len)
       if (found !== undefined) {
-        fill(found, seg)
+        fill(seg)
         return found
       }
     }
@@ -230,7 +225,7 @@ function matchNode<T>(
   if (wildcard !== undefined && wildcard.terminal !== undefined) {
     // Capture the rest of the path verbatim from this segment's start.
     open(wildcard.terminal)
-    fill(wildcard.terminal, path.slice(at))
+    fill(path.slice(at))
     return wildcard.terminal
   }
 
@@ -242,7 +237,7 @@ function matchEmpty<T>(root: RouteNode<T>): Terminal<T> | undefined {
   const terminal = slash?.text === "/" ? slash.wildcardChild?.terminal : undefined
   if (terminal === undefined) return undefined
   open(terminal)
-  fill(terminal, "")
+  fill("")
   return terminal
 }
 /** Pair captured values with a terminal's ordered names. */
@@ -437,9 +432,9 @@ export class Router<T> {
       len === 0 ? matchEmpty(this.root) : matchNode(this.root, target, 0, target.length)
     if (terminal === undefined) return { found: false, reason: "not-found" }
     if (caching && terminal.paramNames.length > 0) {
-      this.maybeCacheDynamicMatch(path, terminal, captured)
+      this.maybeCacheDynamicMatch(path, terminal)
     }
-    return resolve(terminal, method, captured)
+    return resolve(terminal, method, buildParams(terminal.paramNames, captured))
   }
 
   /** Rest the cache when it answered under half of the last sample, then sample again. */
@@ -451,11 +446,7 @@ export class Router<T> {
     this.cacheHits = 0
   }
 
-  private maybeCacheDynamicMatch(
-    path: string,
-    terminal: Terminal<T>,
-    params: Record<string, string>,
-  ): void {
+  private maybeCacheDynamicMatch(path: string, terminal: Terminal<T>): void {
     // Candidates are client-chosen, so only short ones are remembered: a hot route's path is short.
     if (path.length > DYNAMIC_MATCH_PENDING_CHARS) return
     this.dynamicCache ??= {
@@ -487,7 +478,7 @@ export class Router<T> {
     }
     cache.set(path, {
       terminal,
-      values: terminal.paramNames.map((name) => params[name]!),
+      values: captured.slice(0, terminal.paramNames.length),
     })
     state.chars += path.length
   }
