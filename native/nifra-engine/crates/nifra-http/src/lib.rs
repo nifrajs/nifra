@@ -255,6 +255,9 @@ pub mod abi {
     /// and 11 (offset, length), avoiding a per-request N-API header lookup.
     pub const FLAG_HAS_HOST: u32 = 1 << 15;
     pub const FLAG_HAS_QUERY: u32 = 1 << 16;
+    /// No method-override field was on the request. Set for the negative, so an engine that does not
+    /// report it leaves the adapter looking the fields up.
+    pub const FLAG_NO_METHOD_OVERRIDE: u32 = 1 << 17;
 
     /// Sentinel offset indicating the body exceeds the inline slab and must be read via `getBody(id)`.
     pub const LARGE_BODY_SENTINEL: u32 = u32::MAX;
@@ -300,6 +303,18 @@ impl Default for ParseLimits {
     }
 }
 
+/// Whether `name` is one of the fields that ask a server to treat the request as another method.
+#[inline]
+pub fn is_method_override_header(name: &str) -> bool {
+    [
+        "x-http-method-override",
+        "x-method-override",
+        "x-http-method",
+    ]
+    .iter()
+    .any(|field| name.eq_ignore_ascii_case(field))
+}
+
 #[derive(Debug)]
 pub struct RequestHead<'a> {
     pub method_idx: u8,
@@ -316,6 +331,8 @@ pub struct RequestHead<'a> {
     pub is_chunked: bool,
     pub is_ws_upgrade: bool,
     pub keep_alive: bool,
+    /// A method-override field is present, whatever its value.
+    pub method_override: bool,
     pub head_len: usize,
 }
 
@@ -594,6 +611,7 @@ pub fn parse_http1_resume<'a>(
     let mut has_te = false;
     let mut is_ws_upgrade = false;
     let mut browser_origin = false;
+    let mut method_override = false;
     let default_keep_alive = req.version.unwrap_or(1) == 1;
     let mut close_seen = false;
     let mut keep_alive_seen = false;
@@ -654,6 +672,7 @@ pub fn parse_http1_resume<'a>(
                     return Err(ParseError::Malformed);
                 }
             }
+            13 | 17 | 22 if is_method_override_header(name) => method_override = true,
             _ => {}
         }
     }
@@ -692,6 +711,7 @@ pub fn parse_http1_resume<'a>(
         is_chunked: method != "CONNECT" && is_chunked,
         is_ws_upgrade: method != "CONNECT" && is_ws_upgrade,
         keep_alive,
+        method_override,
         head_len,
     };
 

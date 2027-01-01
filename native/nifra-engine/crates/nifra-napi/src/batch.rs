@@ -171,7 +171,8 @@ pub(crate) fn batch_common_flags(
     let mut flags = 0u32;
     if !body_slice.is_empty() {
         flags |= nifra_http::abi::FLAG_HAS_BODY;
-        if body_slice.is_ascii() {
+        // Only an inline body is decoded from the batch, so only that one is worth scanning.
+        if inline_body && body_slice.is_ascii() {
             flags |= nifra_http::abi::FLAG_IS_ASCII_BODY;
         }
     }
@@ -225,6 +226,9 @@ pub(crate) fn pack_into_shared(
     }
     if req.is_chunked {
         flags |= nifra_http::abi::FLAG_CHUNKED;
+    }
+    if !req.method_override {
+        flags |= nifra_http::abi::FLAG_NO_METHOD_OVERRIDE;
     }
     if inline_host.is_some() {
         flags |= nifra_http::abi::FLAG_HAS_HOST;
@@ -310,6 +314,13 @@ pub(crate) fn pack_h2_into_shared(st: &mut UvHttpShared, conn_id: u32, req: H2Re
     if req.streaming_body {
         flags |= nifra_http::abi::FLAG_HAS_BODY | nifra_http::abi::FLAG_STREAM_BODY;
     }
+    if !req
+        .headers
+        .iter()
+        .any(|(name, _)| nifra_http::is_method_override_header(name))
+    {
+        flags |= nifra_http::abi::FLAG_NO_METHOD_OVERRIDE;
+    }
 
     let is_connect = req.is_connect_tunnel || (req.is_ws_upgrade && req.method == "CONNECT");
     let cold = Box::new(PendingCold {
@@ -369,6 +380,9 @@ pub(crate) fn pack_stream_head_into_shared(
     }
     if head.is_chunked {
         flags |= nifra_http::abi::FLAG_CHUNKED;
+    }
+    if !head.method_override {
+        flags |= nifra_http::abi::FLAG_NO_METHOD_OVERRIDE;
     }
     if inline_host.is_some() {
         flags |= nifra_http::abi::FLAG_HAS_HOST;

@@ -464,7 +464,9 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // mcp 43,845 B and typebox-t 74,265 B (Bun 1.5.0), each the next 0.1 KiB step.
   // The router tree together with the edge middleware moves (Bun 1.5.0): bare 44,081 B,
   // idempotency 48,707 B, effect-ledger 45,942 B, sse 44,897 B, mcp 44,325 B, typebox-t 74,682 B.
-  "nifra-mcp": 43.7,
+  // A source that reports it saw no method-override header skips the lookups: mcp 44,759 B
+  // (Bun 1.5.0), 11 B over the 43.7 cap.
+  "nifra-mcp": 43.8,
   // The kernel's idempotency gate dispatch: 36,758 -> 36,764 B, over a 3.6 B margin (Bun 1.4.3).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
   "nifra-sse": 44.3,

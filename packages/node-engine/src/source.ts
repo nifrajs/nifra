@@ -5,6 +5,7 @@ import {
   FLAG_HAS_BODY,
   FLAG_IS_H2,
   FLAG_IS_WS_UPGRADE,
+  FLAG_NO_METHOD_OVERRIDE,
   FLAG_STREAM_BODY,
   JSON_CONTENT_TYPE,
   NO_BODY,
@@ -124,6 +125,11 @@ export class RustBatchSource {
 
   get requestId(): number {
     return this.id
+  }
+
+  /** `true` only when the engine reports the head held no method-override field. */
+  get lacksMethodOverride(): boolean {
+    return (this.flags & FLAG_NO_METHOD_OVERRIDE) !== 0
   }
 
   get isH2(): boolean {

@@ -37,6 +37,24 @@ describe("rejectMethodOverride (default true)", () => {
     }
   })
 
+  test("reads no override header when the source reports that none was sent", async () => {
+    const app = server()
+      .use(nodeDirect())
+      .post("/items", () => ({ ok: true }))
+    // The header is left on so that the status shows whether it was read.
+    for (const [lacksMethodOverride, status] of [
+      [true, 200],
+      [false, 400],
+      [undefined, 400],
+    ] as const) {
+      const source = Object.assign(new Request("http://t/items", override("POST")), {
+        lacksMethodOverride,
+      })
+      const outcome = await app.resolveNode(source)
+      expect(outcome.kind === "response" ? outcome.response.status : outcome.status).toBe(status)
+    }
+  })
+
   test("lets an empty override header through", async () => {
     const app = server()
       .use(nodeDirect())
