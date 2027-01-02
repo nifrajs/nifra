@@ -284,9 +284,22 @@ export interface AgentApprovalPort {
   }): AgentApprovalResult | PromiseLike<AgentApprovalResult>
 }
 
+/** Gives a claimed step back. */
+export type AgentStepRelease = () => void | PromiseLike<void>
+
 export interface AgentStateStore {
   load(turnId: string): AgentTurnState | undefined | PromiseLike<AgentTurnState | undefined>
   save(state: AgentTurnState): void | PromiseLike<void>
+  /**
+   * Take the suspended step `effectId` of a turn for one resume, atomically: return how to give it
+   * back, or `undefined` while another resume holds it. A store shared by several processes needs
+   * this, since without it only resumes within one process exclude each other. Expire a claim no
+   * sooner than the slowest tool can run, or a crash holds the step forever.
+   */
+  claim?(
+    turnId: string,
+    effectId: string,
+  ): AgentStepRelease | undefined | PromiseLike<AgentStepRelease | undefined>
 }
 
 export class MemoryAgentStateStore implements AgentStateStore {
@@ -324,7 +337,7 @@ export function scopeAgentStateStore(store: AgentStateStore, owner: string): Age
     loaded: AgentTurnState | undefined,
     turnId: string,
   ): AgentTurnState | undefined => (loaded === undefined ? undefined : { ...loaded, turnId })
-  return {
+  const scoped: AgentStateStore = {
     load(turnId) {
       const result = store.load(prefix + turnId)
       if (isPromiseLike(result)) {
@@ -336,6 +349,9 @@ export function scopeAgentStateStore(store: AgentStateStore, owner: string): Age
       return store.save({ ...state, turnId: prefix + state.turnId })
     },
   }
+  if (store.claim !== undefined)
+    scoped.claim = (turnId, effectId) => store.claim?.(prefix + turnId, effectId)
+  return scoped
 }
 
 export interface AgentTelemetryPort {
@@ -1192,18 +1208,65 @@ async function resumeTool<
               ...ports,
               approval: { request: (input) => port.request({ ...input, callerDecision }) },
             }
-  return executeToolStep(
-    { ...state, status: "ready" },
-    tool,
-    resume.continuation.input,
-    approvalPorts,
-    evidence,
-    responses,
-    add,
-    save,
-    suspended,
-    resume.continuation.effectId,
-  )
+  const run = () =>
+    executeToolStep<OutputSchema>(
+      { ...state, status: "ready" },
+      tool,
+      resume.continuation.input,
+      approvalPorts,
+      evidence,
+      responses,
+      add,
+      save,
+      suspended,
+      continuation.effectId,
+    )
+  // A dry run performs no effect, so there is nothing to run twice.
+  if (ports.dryRun === true) return run()
+  return holdingStep(definition.name, state, continuation.effectId, ports.state, run)
+}
+
+// Steps a resume in this process is running. Keyed by value: a caller may build a store per request.
+const RESUMING = new Set<string>()
+
+const stepRunning = () =>
+  new AgentResumeMismatchError("agent: another resume of this step is running")
+
+/** Run `run` as the only resume of this suspended step, if the turn is still waiting on it. */
+async function holdingStep<T>(
+  agent: string,
+  state: AgentTurnState,
+  effectId: string,
+  store: AgentStateStore | undefined,
+  run: () => Promise<T>,
+): Promise<T> {
+  const key = JSON.stringify([agent, state.turnId, effectId])
+  if (RESUMING.has(key)) throw stepRunning()
+  RESUMING.add(key)
+  let release: AgentStepRelease | undefined
+  try {
+    if (store?.claim !== undefined) {
+      release = await store.claim(state.turnId, effectId)
+      if (release === undefined) throw stepRunning()
+    }
+    // `state` was loaded before the step was taken: another resume may have run it since.
+    const saved = await store?.load(state.turnId)
+    if (
+      saved !== undefined &&
+      (saved.status !== "suspended" ||
+        saved.pending?.effectId !== effectId ||
+        saved.evidence.length !== state.evidence.length)
+    )
+      throw new AgentResumeMismatchError()
+    return await run()
+  } finally {
+    RESUMING.delete(key)
+    try {
+      await release?.()
+    } catch {
+      // The step already has its outcome; a claim left behind is the store's to expire.
+    }
+  }
 }
 
 async function continueWithToolError<Output>(
@@ -1300,8 +1363,8 @@ function withTranscript<Output>(
 /** A resume whose continuation is not the step the turn suspended on. */
 export class AgentResumeMismatchError extends Error {
   override readonly name = "AgentResumeMismatchError"
-  constructor() {
-    super("agent: the resume does not continue the step this turn suspended on")
+  constructor(message = "agent: the resume does not continue the step this turn suspended on") {
+    super(message)
   }
 }
 

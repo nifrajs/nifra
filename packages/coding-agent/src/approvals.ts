@@ -310,7 +310,14 @@ export class ApprovalManager {
     this.pendingApprovals.set(request.id, pending)
     // Whichever lands first: a broadcast that never settles must not hold the caller past the
     // approval's own timeout, denial, or close.
-    await Promise.race([this.options.onRequired?.(request), decided])
+    try {
+      await Promise.race([this.options.onRequired?.(request), decided])
+    } catch (error) {
+      // The caller is told this request failed, so nobody may approve it afterwards.
+      if (this.pendingApprovals.get(request.id) === pending)
+        this.settle(request.id, false, "approval notification failed")
+      throw error
+    }
     return pending
   }
 }

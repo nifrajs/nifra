@@ -490,6 +490,9 @@ function defaultIdempotencyKey(
  * answer. A route that needs that check declares `schema.idempotency`, which fingerprints the request
  * and refuses a mismatched reuse with 409.
  *
+ * A request the server timed out keeps its key with a stored 500 `idempotency_outcome_unknown`: the
+ * handler may still be running, and `shouldCache` is not asked.
+ *
  * Caching buffers the response body, so apply this to JSON/API routes, not streaming SSR responses.
  */
 export function idempotency(options: IdempotencyOptions): IdentityPlugin {
@@ -529,8 +532,12 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
     lost: boolean
     heartbeat?: ReturnType<typeof setInterval>
     renewing?: Promise<void>
+    /** The handler's signal: aborted once the server's deadline has answered for it. */
+    signal?: AbortSignal
   }
   const claimed = requestState<Claim>()
+  // Outlives `claimed`, which the response hooks empty while a timed-out request is still in flight.
+  const keyed = requestState<true>()
   const stop = (claim: Claim): void => {
     if (claim.heartbeat !== undefined) clearInterval(claim.heartbeat)
   }
@@ -591,6 +598,7 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
       const held: Claim = { key, reservation: claim.reservation, anonymous, lost: false }
       activeKeys.add(key)
       claimed.set(req, held)
+      keyed.set(req, true)
       if (store.renew !== undefined) {
         const renew = store.renew.bind(store)
         // Renewal ends with the replay retention: a handler that never settles keeps this process's
@@ -609,9 +617,9 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
                 (owned) => {
                   if (!owned) held.lost = true
                 },
-                () => {
-                  held.lost = true
-                }, // A store outage cannot prove continued ownership.
+                // A failed call says nothing about who holds the key. The next tick retries, and
+                // `complete` refuses a reservation that has lapsed.
+                () => {},
               )
               .finally(() => {
                 delete held.renewing
@@ -633,8 +641,15 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
         deferred.delete(held[0])
         return replay(held[1])
       }
+      // The server has answered and the key may already be free, so the handler must not start now.
+      if (context.signal.aborted && recordedRequest(keyed, context.req) !== undefined) {
+        return Response.json({ ok: false, error: "request_timeout" }, { status: 503 })
+      }
       const fresh = recordedRequest(claimed, context.req)
-      if (fresh !== undefined) rechecked.set(fresh[0], true)
+      if (fresh !== undefined) {
+        fresh[1].signal = context.signal
+        rechecked.set(fresh[0], true)
+      }
       return undefined
     }),
     async onResponse(res, req) {
@@ -648,13 +663,17 @@ export function idempotency(options: IdempotencyOptions): IdentityPlugin {
           discardResponse(res)
           return reservationLost()
         }
+        const unshareable =
+          claim.anonymous && (isAuthenticatedRequest(req) || isAuthenticatedRequest(claimedReq))
+        // The deadline answered while the handler may still be running, so the key is neither free
+        // nor holding a response: a retry is told the outcome is unknown rather than run beside it.
+        if (claim.signal?.aborted === true && !unshareable) {
+          await complete(claim, terminalRecord("idempotency_outcome_unknown", 500))
+          return res
+        }
         // Without `rechecked` no covered route ran: a guard refused it, or a mounted app or an earlier
         // hook answered. Nothing deduplicated began, and its answer could never be replayed.
-        if (
-          !rechecked.has(claimedReq) ||
-          !shouldCache(res) ||
-          (claim.anonymous && (isAuthenticatedRequest(req) || isAuthenticatedRequest(claimedReq)))
-        ) {
+        if (!rechecked.has(claimedReq) || !shouldCache(res) || unshareable) {
           stop(claim)
           await claim.renewing
           await store.release(claim.key, claim.reservation)

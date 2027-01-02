@@ -59,7 +59,7 @@ export class FileSessionStore implements SessionStore {
   private readonly sequences = new Map<string, number>()
   // Entries and bytes in each session file this store has written, so an append under the caps
   // needs no read of the log to know it.
-  private readonly tallies = new Map<string, { entries: number; bytes: number }>()
+  private readonly tallies = new Map<string, SessionTally>()
   private readonly locks = new Map<string, Promise<void>>()
 
   constructor(options: FileSessionStoreOptions) {
@@ -123,16 +123,19 @@ export class FileSessionStore implements SessionStore {
       const path = this.pathFor(sessionId)
       const tally = await this.tallyOf(sessionId)
       const file = await openSessionFile(path, O_APPEND | O_CREAT | O_WRONLY, 0o600)
+      // A write cut short leaves a line with no end: close it, or this entry is read as part of it.
+      const separator = tally.torn ? "\n" : ""
       try {
-        await file.writeFile(`${line}\n`, "utf8")
+        await file.writeFile(`${separator}${line}\n`, "utf8")
       } catch (error) {
         this.tallies.delete(sessionId)
         throw error
       } finally {
         await file.close()
       }
+      tally.torn = false
       tally.entries += 1
-      tally.bytes += Buffer.byteLength(line, "utf8") + 1
+      tally.bytes += Buffer.byteLength(line, "utf8") + separator.length + 1
       this.sequences.set(sessionId, nextSeq)
       if (tally.entries > this.maxEntries || tally.bytes > this.maxBytes)
         await this.compact(sessionId, tally)
@@ -209,15 +212,20 @@ export class FileSessionStore implements SessionStore {
   }
 
   /** The session file's tally, read once: its size, and how many entries its bounded tail holds. */
-  private async tallyOf(sessionId: string): Promise<{ entries: number; bytes: number }> {
+  private async tallyOf(sessionId: string): Promise<SessionTally> {
     const cached = this.tallies.get(sessionId)
     if (cached !== undefined) return cached
-    const tally = { entries: 0, bytes: 0 }
+    const tally: SessionTally = { entries: 0, bytes: 0, torn: false }
     const path = this.pathFor(sessionId)
     try {
       const file = await openSessionFile(path, O_RDONLY)
       try {
         tally.bytes = (await file.stat()).size
+        if (tally.bytes > 0) {
+          const last = Buffer.alloc(1)
+          await file.read(last, 0, 1, tally.bytes - 1)
+          tally.torn = last[0] !== 10
+        }
       } finally {
         await file.close()
       }
@@ -236,10 +244,7 @@ export class FileSessionStore implements SessionStore {
    * Rewrite the log down to a low-water mark below both caps, so the next rewrite is a quarter of the
    * caps of appends away rather than the very next append.
    */
-  private async compact(
-    sessionId: string,
-    tally: { entries: number; bytes: number },
-  ): Promise<void> {
+  private async compact(sessionId: string, tally: SessionTally): Promise<void> {
     const path = this.pathFor(sessionId)
     // The tail read is bounded by the retention cap plus one maximum-sized line. This keeps
     // compaction memory bounded even if a pre-existing log is already oversized.
@@ -290,8 +295,8 @@ export class FileSessionStore implements SessionStore {
         chunks.unshift(chunk)
         remaining -= result.bytesRead
         for (let at = chunk.indexOf(10); at !== -1; at = chunk.indexOf(10, at + 1)) newlines++
-        // Before the start of the file the first line may be partial, so it does not count.
-        const completeLines = end > 0 ? newlines : newlines + 1
+        // Before the start of the file, what precedes the first newline is a partial line.
+        const completeLines = end > 0 ? newlines - 1 : newlines + 1
         if (completeLines >= minimumLines || end === 0 || result.bytesRead === 0) break
       }
       return Buffer.concat(chunks).toString("utf8")
@@ -331,6 +336,13 @@ export class FileSessionStore implements SessionStore {
       if (this.locks.get(sessionId) === current) this.locks.delete(sessionId)
     }
   }
+}
+
+interface SessionTally {
+  entries: number
+  bytes: number
+  /** The file ends inside a line. */
+  torn: boolean
 }
 
 export interface ContextRecord {
