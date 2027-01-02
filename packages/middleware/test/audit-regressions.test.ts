@@ -175,31 +175,81 @@ test("lease renewal ends with the replay retention, so a hung handler cannot hol
   }
 })
 
-test("a renewal the store cannot confirm loses the reservation instead of reporting success", async () => {
-  const memory = new MemoryIdempotencyStore()
-  const failed = Promise.withResolvers<void>()
+// A failed renewal says nothing about who holds the key; `complete` checks the reservation itself.
+test("a failed renewal leaves the store to decide whether the completion still owns the key", async () => {
+  for (const owned of [true, false]) {
+    const memory = new MemoryIdempotencyStore()
+    const failed = Promise.withResolvers<void>()
+    let effects = 0
+    const store: IdempotencyStore = {
+      ...viewOf(memory),
+      renew: async () => {
+        failed.resolve()
+        throw new Error("synthetic store outage")
+      },
+      complete: async (...args) => owned && memory.complete(...args),
+    }
+    const app = server()
+      .use(idempotency({ store, lockTtlMs: 30 }))
+      .post("/effect", async () => {
+        await failed.promise
+        return { effect: ++effects }
+      })
+    const response = await app.fetch(post("/effect"))
+    if (!owned) {
+      expect(response.status).toBe(503)
+      expect(await response.json()).toEqual({ ok: false, error: "idempotency_reservation_lost" })
+      continue
+    }
+    expect([response.status, await response.json()]).toEqual([200, { effect: 1 }])
+    const retry = await app.fetch(post("/effect"))
+    expect([retry.status, await retry.json()]).toEqual([200, { effect: 1 }])
+  }
+})
+
+test("a request the server timed out keeps its key, so a retry cannot run beside the handler", async () => {
+  const barrier = Promise.withResolvers<void>()
   let effects = 0
-  const app = server()
-    .use(
-      idempotency({
-        store: {
-          ...viewOf(memory),
-          renew: async () => {
-            failed.resolve()
-            throw new Error("synthetic store outage")
-          },
-        },
-        lockTtlMs: 3,
-      }),
-    )
-    .post("/effect", async () => {
+  const app = server({ requestTimeoutMs: 20 })
+    .use(idempotency({ store: new MemoryIdempotencyStore() }))
+    .post("/slow", async () => {
       effects++
-      await failed.promise
+      await barrier.promise
       return { ok: true }
     })
-  const response = await app.fetch(post("/effect"))
-  expect(response.status).toBe(503)
-  expect(await response.json()).toEqual({ ok: false, error: "idempotency_reservation_lost" })
+  try {
+    expect((await app.fetch(post("/slow"))).status).toBe(503)
+    const retry = await app.fetch(post("/slow"))
+    expect([retry.status, await retry.json()]).toEqual([
+      500,
+      { ok: false, error: "idempotency_outcome_unknown" },
+    ])
+    expect(effects).toBe(1)
+  } finally {
+    barrier.resolve()
+  }
+})
+
+test("a request that timed out before its handler does not start it later under a freed key", async () => {
+  const barrier = Promise.withResolvers<void>()
+  const guarded = Promise.withResolvers<void>()
+  let effects = 0
+  let slow = true
+  const app = server({ requestTimeoutMs: 20 })
+    .use(idempotency({ store: new MemoryIdempotencyStore() }))
+    .beforeHandle(async () => {
+      if (!slow) return
+      await barrier.promise
+      guarded.resolve()
+    })
+    .post("/p", () => ({ effect: ++effects }))
+  expect((await app.fetch(post("/p"))).status).toBe(503)
+  barrier.resolve()
+  await guarded.promise
+  await Bun.sleep(0)
+  expect(effects).toBe(0)
+  slow = false
+  expect((await app.fetch(post("/p"))).status).toBe(200)
   expect(effects).toBe(1)
 })
 

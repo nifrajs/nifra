@@ -430,3 +430,29 @@ describe("approval timeouts", () => {
     )
   })
 })
+
+describe("ApprovalManager when onRequired fails", () => {
+  const input = { sessionId: "s", action: "remove", capability: "fs.write" }
+
+  test("the request it reports as failed is no longer pending or approvable", async () => {
+    for (const onRequired of [
+      () => Promise.reject(new Error("broadcast down")),
+      () => {
+        throw new Error("broadcast down")
+      },
+    ]) {
+      const decisions: boolean[] = []
+      const manager = new ApprovalManager({
+        maxPending: 1,
+        timeoutMs: "never",
+        onRequired,
+        onResolved: (decision) => void decisions.push(decision.approved),
+      })
+      await expect(manager.request({ id: "a", ...input })).rejects.toThrow("broadcast down")
+      expect(manager.pending).toEqual([])
+      expect(manager.resolve("a", true)).toBeUndefined()
+      expect(decisions).toEqual([false])
+      await expect(manager.request({ id: "b", ...input })).rejects.toThrow("broadcast down")
+    }
+  })
+})

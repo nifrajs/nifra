@@ -140,6 +140,10 @@ export function createDurableJobsStore(options: DurableJobsStoreOptions = {}): R
       runAt: dispatch.notBefore,
       maxAttempts: dispatch.maxAttempts,
     })
+    track(dispatch, jobId)
+  }
+
+  function track(dispatch: RunDispatch, jobId: string): Entry {
     const entry: Entry = {
       dispatch,
       jobId,
@@ -154,6 +158,15 @@ export function createDurableJobsStore(options: DurableJobsStoreOptions = {}): R
     }
     byJobId.set(jobId, entry)
     byDispatchId.set(dispatch.dispatchId, entry)
+    return entry
+  }
+
+  // A job this instance never enqueued outlived the process that did, or lost the enqueue reply. The
+  // payload is the whole dispatch. Generations restart with the process, so they jump to the clock:
+  // a lease handed out before must not match one handed out now.
+  function adopt(dispatch: RunDispatch, jobId: string, at: number): Entry {
+    generation = Math.max(generation, at)
+    return track(dispatch, jobId)
   }
 
   async function lease(at: number, limit: number, leaseMs: number): Promise<RunLease[]> {
@@ -166,8 +179,8 @@ export function createDurableJobsStore(options: DurableJobsStoreOptions = {}): R
     const resultLeases: RunLease[] = []
     for (const job of jobsLeased) {
       const dispatch = dispatchFromJob(job)
-      const entry = byJobId.get(job.id) ?? byDispatchId.get(dispatch.dispatchId)
-      if (entry === undefined) throw new Error("jobs adapter lost dispatch identity")
+      const entry =
+        byJobId.get(job.id) ?? byDispatchId.get(dispatch.dispatchId) ?? adopt(dispatch, job.id, at)
       if (isTerminal(entry.state)) continue
       entry.state = "leased"
       entry.attempt = job.attempt + 1

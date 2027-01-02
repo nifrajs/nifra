@@ -209,6 +209,10 @@ function assertTimeoutBelowLease(
  * replaces and a renewal extends. */
 interface Hold {
   lease: string | undefined
+  /** Attempts made before this run, as the lease reported them. */
+  readonly attempt: number
+  /** This run has asked the store to reschedule the job. */
+  retrying: boolean
 }
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -444,6 +448,7 @@ export function createQueue(options: QueueOptions = {}): Queue {
         await store.deadLetter(job.id, `${errText(err)}; ${invalid.message}`, hold.lease)
         return "dead-lettered"
       }
+      hold.retrying = true
       await store.retry(job.id, now() + Math.max(0, delay), hold.lease)
       return "retried"
     }
@@ -470,6 +475,8 @@ export function createQueue(options: QueueOptions = {}): Queue {
         ? undefined
         : setInterval(
             () => {
+              // A rescheduled job is not this run's to hide.
+              if (hold.retrying) return
               Promise.resolve()
                 .then(() => store.renew?.(job.id, now() + leaseMs, hold.lease))
                 .catch((error: unknown) => {
@@ -528,7 +535,9 @@ export function createQueue(options: QueueOptions = {}): Queue {
       const started: Promise<void>[] = []
       for (const job of leased) {
         const holding = holds.get(job.id)
-        if (holding !== undefined) {
+        // A higher attempt count after `retry` is the next attempt, leased before the reply to
+        // `retry` came back. It starts now; anything else is the run still in flight.
+        if (holding !== undefined && !(holding.retrying && job.attempt > holding.attempt)) {
           // The store handed back a job still running here, its lease run out: keep the one run, now
           // under the new lease, rather than start the handler a second time.
           holding.lease = job.lease
@@ -545,7 +554,7 @@ export function createQueue(options: QueueOptions = {}): Queue {
   }
 
   function begin(job: StoredJob): Promise<void> {
-    const hold: Hold = { lease: job.lease }
+    const hold: Hold = { lease: job.lease, attempt: job.attempt, retrying: false }
     holds.set(job.id, hold)
     const run = runOne(job, hold)
     const release = (): void => {

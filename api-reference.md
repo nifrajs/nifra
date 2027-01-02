@@ -74,6 +74,8 @@ Every public export of every package and documented subpath - name, kind, signat
 - **AgentStateStore** _(interface)_ - `interface AgentStateStore`
 - **AgentStatus** _(type)_ - `type AgentStatus = "continue" | "completed" | "suspended"`
 - **AgentStepEvidence** _(interface)_ - `interface AgentStepEvidence`
+- **AgentStepRelease** _(type)_ - `type AgentStepRelease = () => void | PromiseLike<void>`
+  Gives a claimed step back.
 - **AgentTelemetryPort** _(interface)_ - `interface AgentTelemetryPort`
 - **AgentToolContract** _(type)_ - `type AgentToolContract = ToolContract<any, any>`
   Heterogeneous tool collection used by an agent definition. Runtime schemas remain authoritative.
