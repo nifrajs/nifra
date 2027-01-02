@@ -1,5 +1,5 @@
 import { jsonText } from "@nifrajs/kit/server/json-response"
-import { isResponseResult, status } from "@nifrajs/kit/server/runtime-core"
+import { isResponse, isResponseResult, status } from "@nifrajs/kit/server/runtime-core"
 import {
   formatStandardIssues,
   type StandardResult,
@@ -105,7 +105,7 @@ export function checkContract(
       ),
     )
   }
-  if (jsonReply !== undefined && result instanceof Response) {
+  if (jsonReply !== undefined && isResponse(result)) {
     const schema = schemaFor(definition, result.status)
     if (schema === undefined) return { kind: "ok", value: result }
     return validateContract(schema, jsonReply.body, result, mode, policy, (value) =>
@@ -117,7 +117,7 @@ export function checkContract(
   // JSON payload to hold to the contract, and re-serializing one would corrupt it. A `status(...)` is
   // intentionally handled above because its plain body and status remain available without consuming
   // a stream. An absent body has nothing to validate.
-  if (result instanceof Response || result === undefined) return { kind: "ok", value: result }
+  if (isResponse(result) || result === undefined) return { kind: "ok", value: result }
   const schema = definition.response
   if (schema === undefined) return { kind: "ok", value: result }
   return validateContract(schema, result, result, mode, policy, (value) => value)

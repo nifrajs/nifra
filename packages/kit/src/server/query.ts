@@ -12,18 +12,23 @@ export function searchOf(url: string): string {
 /** A single query value or all values of a repeated key. */
 export type QueryValue = string | string[]
 
-const FRESH_KEY_STORE_IS_CHEAP = typeof globalThis.Bun !== "undefined"
-const PARSE_KEY_INTERN = new Map<string, string>()
-const PARSE_KEY_INTERN_CAP = 2048
-const PARSE_KEY_MAX_LENGTH = 64
+/** Slots and longest key of the reused-key table. Request keys are client-chosen, so both bound it. */
+const KEY_SLOTS = 512
+const KEY_MAX_LENGTH = 64
+const KEYS: string[] = new Array<string>(KEY_SLOTS).fill("")
 
-/** Reuse short keys on V8 to avoid internalizing a freshly sliced string on every record write. */
-export function internParseKey(key: string): string {
-  if (FRESH_KEY_STORE_IS_CHEAP) return key
-  const hit = PARSE_KEY_INTERN.get(key)
-  if (hit !== undefined) return hit
-  if (key.length > PARSE_KEY_MAX_LENGTH || PARSE_KEY_INTERN.size >= PARSE_KEY_INTERN_CAP) return key
-  PARSE_KEY_INTERN.set(key, key)
+/** `source.slice(from, to)`, answering with the string an earlier request produced when the text is
+ * the same. A record write hashes a freshly sliced key, which costs several times comparing it with
+ * the one already hashed. One character keys are skipped: engines keep those strings themselves. */
+export function reusedKey(source: string, from: number, to: number): string {
+  const length = to - from
+  if (length < 2) return source.slice(from, to)
+  const slot =
+    ((source.charCodeAt(from) << 4) ^ (source.charCodeAt(to - 1) << 1) ^ length) & (KEY_SLOTS - 1)
+  const known = KEYS[slot]!
+  if (known.length === length && source.startsWith(known, from)) return known
+  const key = source.slice(from, to)
+  if (length <= KEY_MAX_LENGTH) KEYS[slot] = key
   return key
 }
 
@@ -31,8 +36,7 @@ export function internParseKey(key: string): string {
  * `constructor`/`toString`/`__proto__` accessors, a hostile key is just an own data key - the
  * promotion logic can't collide with `Object.prototype` members, and `__proto__` needs no special
  * case (direct assignment on a null-proto object creates an own property). */
-function setQueryValue(out: Record<string, QueryValue>, rawKey: string, value: string): void {
-  const key = internParseKey(rawKey)
+function setQueryValue(out: Record<string, QueryValue>, key: string, value: string): void {
   const existing = out[key]
   if (existing === undefined) {
     out[key] = value
@@ -55,39 +59,46 @@ const EMPTY_QUERY: Record<string, QueryValue> = Object.freeze(Object.create(null
 /** Parse repeated query keys into arrays on a null-prototype record. */
 export function queryObjectOf(search: string): Record<string, QueryValue> {
   const start = search.charCodeAt(0) === 63 /* ? */ ? 1 : 0
-  if (start >= search.length) return EMPTY_QUERY
+  const length = search.length
+  if (start >= length) return EMPTY_QUERY
 
   // Native single-character searches avoid a JS pass over every unencoded value byte.
   const hasEncoding = search.includes("+", start) || search.includes("%", start)
-  let out: Record<string, QueryValue> = Object.create(null)
-  try {
-    let pos = start
-    while (pos < search.length) {
-      const amp = search.indexOf("&", pos)
-      const end = amp === -1 ? search.length : amp
-      if (end > pos) {
-        // Bounded by the segment, so a run of bare segments (`a&a&a...`) stays linear; keys are short,
-        // so the loop also beats an `indexOf` call.
-        let split = pos
-        while (split < end && search.charCodeAt(split) !== 61 /* = */) split++
-        const key = search.slice(pos, split)
-        const value = search.slice(split + 1, end)
-        setQueryValue(
-          out,
-          hasEncoding ? decodeSegment(key) : key,
-          hasEncoding ? decodeSegment(value) : value,
-        )
+  const out: Record<string, QueryValue> = Object.create(null)
+  let pos = start
+  do {
+    let end = search.indexOf("&", pos)
+    if (end === -1) end = length
+    if (end > pos) {
+      // Bounded by the segment, so a run of bare segments (`a&a&a...`) stays linear; keys are short,
+      // so the loop also beats an `indexOf` call.
+      let split = pos
+      while (split < end && search.charCodeAt(split) !== 61 /* = */) split++
+      if (!hasEncoding) {
+        setQueryValue(out, reusedKey(search, pos, split), search.slice(split + 1, end))
+      } else {
+        let key: string
+        let value: string
+        try {
+          key = decodeSegment(search.slice(pos, split))
+          value = decodeSegment(search.slice(split + 1, end))
+        } catch {
+          return replacedQuery(search)
+        }
+        setQueryValue(out, key, value)
       }
-      if (amp === -1) break
-      pos = amp + 1
     }
-  } catch {
-    // Malformed percent escape or UTF-8 sequence: match WHATWG URLSearchParams replacement behavior.
-    out = Object.create(null)
-    new URLSearchParams(search).forEach((v, k) => {
-      setQueryValue(out, k, v)
-    })
-  }
+    pos = end + 1
+  } while (pos < length)
+  return out
+}
+
+/** A malformed percent escape or UTF-8 sequence: match WHATWG `URLSearchParams` replacement. */
+function replacedQuery(search: string): Record<string, QueryValue> {
+  const out: Record<string, QueryValue> = Object.create(null)
+  new URLSearchParams(search).forEach((v, k) => {
+    setQueryValue(out, k, v)
+  })
   return out
 }
 

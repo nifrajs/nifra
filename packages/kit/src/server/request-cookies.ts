@@ -1,4 +1,4 @@
-import { internParseKey } from "./query.ts"
+import { reusedKey } from "./query.ts"
 
 const safeDecode = (v: string): string => {
   // No `%` ⇒ nothing to decode - skip the call AND its try frame (profiled: cookie values are
@@ -69,7 +69,7 @@ function scanCookies(
       let valueStart = eq + 1
       while (valueStart < stop && header.charCodeAt(valueStart) === 32) valueStart++
       if (nameEnd > start) {
-        const name = header.slice(start, nameEnd)
+        const name = reusedKey(header, start, nameEnd)
         let value: string
         if (
           stop - valueStart >= 2 &&
@@ -80,13 +80,10 @@ function scanCookies(
         } else {
           value = header.slice(valueStart, stop)
         }
-        // Interned: cookie names repeat across requests, and V8 pays ~300ns to internalize a
-        // fresh sliced key on a null-proto store (see internParseKey).
-        const key = internParseKey(name)
         // Cookie headers can contain same-name cookies from different paths/domains. Do not let a
         // later value silently replace the first one: session/auth callers can separately reject the
         // ambiguity, while ordinary callers get deterministic first-value semantics.
-        if (!Object.hasOwn(out, key)) out[key] = safeDecode(value)
+        if (!Object.hasOwn(out, name)) out[name] = safeDecode(value)
       }
     }
     pos = end + 1

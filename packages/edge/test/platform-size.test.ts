@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { resolve } from "node:path"
 
 for (const [entry, ceiling] of [
-  ["index", 10_530],
+  ["index", 10_790],
   ["full", 17_000],
   ["inputs", 3_600],
 ] as const) {

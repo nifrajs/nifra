@@ -46,6 +46,38 @@ export type RouterMatch<T> =
   | { readonly found: true; readonly payload: T; readonly params: Record<string, string> }
   | { readonly found: false; readonly reason: "not-found" }
   | { readonly found: false; readonly reason: "method-not-allowed"; readonly allowed: string[] }
+/** Static routes a lookup compares before hashing the path is cheaper. */
+const STATIC_COMPARE_MAX = 3
+
+/** The static routes of one path length, split by the character each holds at `at`. */
+interface StaticSplit<T> {
+  readonly at: number
+  readonly groups: ReadonlyMap<number, readonly (readonly [string, Terminal<T>])[]>
+}
+
+/** Split `routes`, all of length `length`, into groups small enough to compare. `null` when no one
+ * position does that. */
+function splitStatic<T>(
+  routes: readonly (readonly [string, Terminal<T>])[],
+  length: number,
+): StaticSplit<T> | null {
+  for (let at = 0; at < length; at++) {
+    const groups = new Map<number, (readonly [string, Terminal<T>])[]>()
+    let largest = 0
+    for (const route of routes) {
+      const code = route[0].charCodeAt(at)
+      let group = groups.get(code)
+      if (group === undefined) {
+        group = []
+        groups.set(code, group)
+      }
+      largest = Math.max(largest, group.push(route))
+    }
+    if (largest <= STATIC_COMPARE_MAX) return { at, groups }
+  }
+  return null
+}
+
 /** Registered method handlers sharing one path and capture order. */
 export interface Terminal<T> {
   readonly handlers: Map<string, T>
@@ -303,9 +335,9 @@ export class Router<T> {
   private readonly root: RouteNode<T> = createNode<T>()
 
   private readonly staticRoutes = new Map<string, Terminal<T>>()
-  /** One bit per static path length, modulo 32. Looking a new string up means hashing it, and
-   * most parameterized paths have a length no static route has. */
-  private staticLengths = 0
+  /** `staticRoutes` by path length, built on first lookup. A request path is a new string, and
+   * hashing it for a `Map` costs several times comparing it against the few routes it could be. */
+  private staticIndex: (StaticSplit<T> | null | undefined)[] | undefined
 
   private dynamicCache: DynamicMatchCacheState<T> | undefined
   /** Lookups left to skip the cache, and the current sample of how often it answers. */
@@ -396,7 +428,7 @@ export class Router<T> {
     // Mirror fully-static routes into the fast-path map (same Terminal object).
     if (isStatic) {
       this.staticRoutes.set(path, terminal)
-      this.staticLengths |= 1 << path.length
+      this.staticIndex = undefined
     }
   }
 
@@ -404,9 +436,9 @@ export class Router<T> {
     const len = path.length
     const leading = len > 0 && path.charCodeAt(0) === SLASH
 
-    // Fast path: a fully-static path resolves in one map lookup, no tree walk.
-    if (leading && (this.staticLengths & (1 << len)) !== 0) {
-      const staticTerminal = this.staticRoutes.get(path)
+    // Fast path: a fully-static path resolves without a tree walk.
+    if (leading) {
+      const staticTerminal = this.findStatic(path, len)
       if (staticTerminal !== undefined) {
         return resolve(staticTerminal, method, EMPTY_PARAMS)
       }
@@ -435,6 +467,40 @@ export class Router<T> {
       this.maybeCacheDynamicMatch(path, terminal)
     }
     return resolve(terminal, method, buildParams(terminal.paramNames, captured))
+  }
+
+  private findStatic(path: string, len: number): Terminal<T> | undefined {
+    const index = this.staticIndex ?? this.buildStaticIndex()
+    if (len >= index.length) return undefined
+    const split = index[len]
+    if (split === undefined) return undefined
+    if (split === null) return this.staticRoutes.get(path)
+    const group = split.groups.get(path.charCodeAt(split.at))
+    if (group === undefined) return undefined
+    for (let i = 0; i < group.length; i++) {
+      const route = group[i]!
+      if (route[0] === path) return route[1]
+    }
+    return undefined
+  }
+
+  private buildStaticIndex(): (StaticSplit<T> | null | undefined)[] {
+    const byLength = new Map<number, [string, Terminal<T>][]>()
+    let longest = 0
+    for (const route of this.staticRoutes) {
+      const length = route[0].length
+      longest = Math.max(longest, length)
+      const same = byLength.get(length)
+      if (same === undefined) byLength.set(length, [route])
+      else same.push(route)
+    }
+    // Filled, not sparse: a hole would put every read on V8's slow path.
+    const index = new Array<StaticSplit<T> | null | undefined>(longest + 1).fill(undefined)
+    // A one-character slice is a preallocated string with its hash already known.
+    for (const [length, routes] of byLength)
+      index[length] = length === 1 ? null : splitStatic(routes, length)
+    this.staticIndex = index
+    return index
   }
 
   /** Rest the cache when it answered under half of the last sample, then sample again. */

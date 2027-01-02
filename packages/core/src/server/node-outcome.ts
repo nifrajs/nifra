@@ -13,6 +13,7 @@ import {
 import {
   EMPTY_RESPONSE_CONTROLS,
   type HandlerResult,
+  isResponse,
   isResponseResult,
   type PlainRender,
   plainRenderHeaders,
@@ -79,7 +80,7 @@ export function toNodeOutcome(result: HandlerResult, set: CtxSet): NodeServeOutc
       applySetToResponse(normalizeBodylessResponse(result.toResponse()), set),
     )
   }
-  if (result instanceof Response) {
+  if (isResponse(result)) {
     if (responseBodyUsed(result)) return plainNodeOutcome(SENT_BODY.plain!, EMPTY_RESPONSE_CONTROLS)
     return nodeOutcomeFromResponse(applySetToResponse(normalizeBodylessResponse(result), set))
   }
@@ -196,7 +197,7 @@ export function withStaticNodeHeaders(
  * routing, or after it was abandoned), which is exactly why they are wrapped rather than finalized.
  */
 export function nodeOutcomeFromResponse(result: Response | ResponseResult): NodeServeOutcome {
-  if (!(result instanceof Response)) {
+  if (!isResponse(result)) {
     const plain = result.plain
     if (plain !== undefined) return plainNodeOutcome(plain, EMPTY_RESPONSE_CONTROLS)
     return nodeOutcomeFromResponse(result.toResponse())

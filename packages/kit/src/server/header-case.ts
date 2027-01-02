@@ -15,7 +15,9 @@ export function hasUpperAscii(name: string): boolean {
 export function headerKeysAllLowercase(record: Readonly<Record<string, unknown>>): boolean {
   const keys = Object.keys(record)
   for (let i = 0; i < keys.length; i++) {
-    if (hasUpperAscii(keys[i]!)) return false
+    const key = keys[i]!
+    // The native comparison settles an already-lowercase name at half the cost of the loop.
+    if (key.toLowerCase() !== key && hasUpperAscii(key)) return false
   }
   return true
 }

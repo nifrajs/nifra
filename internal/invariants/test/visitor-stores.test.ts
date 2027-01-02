@@ -1324,6 +1324,7 @@ const STORES: Readonly<Record<string, Readonly<Record<string, Entry>>>> = {
   "packages/kit/src/router/pattern.ts": { MATCHER_CACHE: MATCHING },
   "packages/kit/src/router/router.ts": {
     "cache@maybeCacheDynamicMatch": MATCHING,
+    "groups@splitStatic": MATCHING,
     "handlers@add": MATCHING,
     "staticMatches@add": MATCHING,
     "staticRoutes@Router": MATCHING,

@@ -8,6 +8,7 @@ import {
   EMPTY_RESPONSE_CONTROLS,
   type HandlerResult,
   hasHeaderName,
+  isResponse,
   isResponseResult,
   JSON_CONTENT_TYPE,
   NODE_BRIDGE_MARKER_KEYS,
@@ -493,7 +494,7 @@ export function fusedRespondNoSet(
   if (
     typeof result === "object" &&
     result !== null &&
-    !(result instanceof Response) &&
+    !isResponse(result) &&
     !isResponseResult(result)
   ) {
     if (unstamped && !tagResponseBody && statics === undefined)
@@ -558,7 +559,7 @@ export function fusedRespond(
     set === undefined &&
     statics === undefined &&
     !tagResponseBody &&
-    result instanceof Response &&
+    isResponse(result) &&
     !isResponseResult(result) &&
     !responseBodyUsed(result)
   ) {
@@ -607,7 +608,7 @@ export function toResponse(
       request,
     )
   }
-  if (result instanceof Response) {
+  if (isResponse(result)) {
     if (responseBodyUsed(result)) {
       return toResponse(SENT_BODY, EMPTY_RESPONSE_CONTROLS, false, statics, request)
     }

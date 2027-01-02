@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { FrameworkError, RouteConfigError } from "@nifrajs/kit/errors"
 import {
   browserPathSegment,
@@ -194,4 +194,35 @@ test("mixed siblings are ordered on insertion and shared across methods", () => 
   r.add("POST", "/:id.json", 3)
   expect(r.find("GET", "/17.txt")).toMatchObject({ payload: 2 })
   expect(r.find("POST", "/17.json")).toMatchObject({ payload: 3 })
+})
+
+describe("static lookup index", () => {
+  test("finds each of many same-length static paths, and only those", () => {
+    const router = new Router<string>()
+    const paths = Array.from({ length: 40 }, (_, i) => `/reports/${String(i).padStart(3, "0")}`)
+    for (const path of paths) router.add("GET", path, path)
+    for (const path of paths)
+      expect(router.find("GET", path)).toMatchObject({ found: true, payload: path })
+    for (const miss of ["/reports/040", "/reports/00x", "/xeports/000", "/reports/00"])
+      expect(router.find("GET", miss).found).toBe(false)
+    expect(router.find("GET", "/a/path/longer/than/every/static/route").found).toBe(false)
+  })
+
+  test("falls back to the map when no single position separates the paths", () => {
+    const router = new Router<string>()
+    // Every position takes only two values, so any one of them leaves eight paths in a group.
+    const paths = Array.from({ length: 16 }, (_, i) => `/${i.toString(2).padStart(4, "0")}`)
+    for (const path of paths) router.add("GET", path, path)
+    for (const path of paths)
+      expect(router.find("GET", path)).toMatchObject({ found: true, payload: path })
+    expect(router.find("GET", "/0002").found).toBe(false)
+  })
+
+  test("a route added after a lookup is found", () => {
+    const router = new Router<string>()
+    router.add("GET", "/one", "one")
+    expect(router.find("GET", "/two").found).toBe(false)
+    router.add("GET", "/two", "two")
+    expect(router.find("GET", "/two")).toMatchObject({ found: true, payload: "two" })
+  })
 })
