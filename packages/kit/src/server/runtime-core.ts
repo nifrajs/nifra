@@ -180,6 +180,19 @@ export function status(
   } as StatusResponse<number, unknown>
 }
 
+/** Whether `value` is a `Response`. Node and Deno define `Response` as an accessor global, and a
+ * check that reads it costs more than rendering a small reply, so a primitive or a plain object is
+ * answered without it. */
+export function isResponse(value: unknown): value is Response {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    // A property load: `Object.getPrototypeOf` here measured as costly as the check it avoids.
+    value.constructor !== Object &&
+    value instanceof Response
+  )
+}
+
 /** Materialize a transport wrapper's native request or reuse a Fetch request. */
 export function requestOf(source: RequestSource): Request {
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: Adapters expose request on wrappers and pass native Requests directly.

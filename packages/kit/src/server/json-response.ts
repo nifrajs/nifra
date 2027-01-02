@@ -20,6 +20,10 @@ export const isRawJson = /* @__PURE__ */ (() =>
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: the member is optional, so an engine without JSON.rawJSON leaves it undefined.
   (JSON as JSON & { readonly isRawJSON?: (value: unknown) => boolean }).isRawJSON)()
 
+/** Deno reads `Response` through an accessor on every use and nothing replaces it there, so it is
+ * read once. Other runtimes keep the live global, which an adapter may swap. */
+const DenoResponse = /* @__PURE__ */ (() => ("Deno" in globalThis ? Response : undefined))()
+
 /** Identify plain object prototypes across realms. */
 export const isPlainPrototype = (proto: unknown): boolean =>
   proto === null || proto === Object.prototype || Object.getPrototypeOf(proto) === null
@@ -278,11 +282,14 @@ export function boundedJsonText(
 /** `Response.json`, with each `bigint` written as its decimal string, as `jsonText` writes it. */
 export function jsonResponse(value: unknown, init?: ResponseInit): Response {
   try {
-    return Response.json(value, init)
+    return (DenoResponse ?? Response).json(value, init)
   } catch (error) {
     const text = retried(value, error)
     // Parsed back so the runtime's own `Response.json` still picks the content-type, and still
     // throws for a value with no JSON form.
-    return Response.json(typeof text === "string" ? JSON.parse(text) : value, init)
+    return (DenoResponse ?? Response).json(
+      typeof text === "string" ? JSON.parse(text) : value,
+      init,
+    )
   }
 }

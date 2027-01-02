@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm"
 
 const server = join(import.meta.dir, "../src/server")
 const observers = {
-  query: ["PARSE_KEY_INTERN"],
+  query: ["KEYS"],
   "proto-guard": ["STACK", "STORAGE"],
   body: ["requestBodyReaders"],
   "body-lane": [],
@@ -43,7 +43,7 @@ const bundles = new Map(
 )
 
 type Modules = {
-  query: typeof import("../src/server/query.ts") & { PARSE_KEY_INTERN: Map<string, string> }
+  query: typeof import("../src/server/query.ts") & { KEYS: string[] }
   "proto-guard": typeof import("../src/server/proto-guard.ts") & {
     STACK: { length: number }
     STORAGE: unknown[]
@@ -85,22 +85,23 @@ function load<K extends keyof Modules>(name: K, globals: Record<string, unknown>
   // biome-ignore lint/plugin/requireSafetyCommentForTypeAssertion: each keyed entry is built directly from the corresponding TypeScript module above.
   return module.exports as Modules[K]
 }
-test("only V8 retains short query keys, up to 2048 distinct entries", () => {
-  for (const bun of [false, true]) {
-    const q = load("query", bun ? { Bun: {} } : {})
-    const keys = q.PARSE_KEY_INTERN
-    const max = "x".repeat(64)
-    expect(q.internParseKey(max)).toBe(max)
-    expect(keys.has(max)).toBe(!bun)
-    expect(q.internParseKey(`${max}!`)).toBe(`${max}!`)
-    expect(keys.has(`${max}!`)).toBe(false)
-    if (!bun) {
-      keys.set(max, "canonical")
-      expect(q.internParseKey(max)).toBe("canonical")
-    }
-    for (let i = 0; i < 2050; i++) expect(q.internParseKey(String(i))).toBe(String(i))
-    expect(keys.size).toBe(bun ? 0 : 2048)
-  }
+test("reused keys equal the slice asked for, in a table that never grows", () => {
+  const q = load("query")
+  const source = "__ab__cd__"
+  expect(q.reusedKey(source, 2, 4)).toBe("ab")
+  expect(q.reusedKey("ab", 0, 2)).toBe("ab")
+  expect(q.reusedKey(source, 6, 8)).toBe("cd")
+  expect(q.reusedKey(source, 2, 3)).toBe("a")
+  expect(q.reusedKey(source, 2, 2)).toBe("")
+  // Same slot (first, last and length agree), different text: the slot is replaced, never trusted.
+  expect(q.reusedKey("axxb", 0, 4)).toBe("axxb")
+  expect(q.reusedKey("ayyb", 0, 4)).toBe("ayyb")
+  expect(q.reusedKey("axxb", 0, 4)).toBe("axxb")
+  const long = "k".repeat(65)
+  expect(q.reusedKey(long, 0, long.length)).toBe(long)
+  expect(q.KEYS).not.toContain(long)
+  for (let i = 0; i < 5000; i++) expect(q.reusedKey(`key${i}`, 0, `key${i}`.length)).toBe(`key${i}`)
+  expect(q.KEYS.length).toBe(512)
 })
 test("the sweep stack releases every reference and bounds reused slots across requests", () => {
   for (const bun of [false, true]) {

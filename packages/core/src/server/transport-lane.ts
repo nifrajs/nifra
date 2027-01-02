@@ -3,6 +3,7 @@ import { jsonError } from "@nifrajs/kit/server/http"
 import { guardDecodedValue, type ProtoPoisoning } from "@nifrajs/kit/server/proto-guard"
 import { carryToCopy } from "@nifrajs/kit/server/request-local"
 import {
+  isResponse,
   isResponseResult,
   PRE_DECODED_BODY,
   type PreDecodedBody,
@@ -136,8 +137,7 @@ export function transportCodecs(
       })
     })
     app.afterHandle((result, context) => {
-      if (result === undefined || result instanceof Response || isResponseResult(result))
-        return result
+      if (result === undefined || isResponse(result) || isResponseResult(result)) return result
       // The representation depends on `Accept`, so the response says so to every shared cache.
       return encodeTransportResponse(result, responseCodec(context.req.headers.get("accept")), {
         status: context.set.status ?? 200,

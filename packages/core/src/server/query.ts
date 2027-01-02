@@ -1,5 +1,4 @@
 export {
-  internParseKey,
   isJsonMediaType,
   isUrlEncodedForm,
   type QueryValue,

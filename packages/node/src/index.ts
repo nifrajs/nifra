@@ -1993,6 +1993,9 @@ function writeBadRequest(nodeRes: ServerResponse): void {
  * skipping the per-request lowercase normalization copy in {@link writeJsonOutcome}. */
 function allHeaderKeysLowercase(record: Readonly<Record<string, unknown>>): boolean {
   for (const key of Object.keys(record)) {
+    // The native comparison settles an already-lowercase name at half the cost of the loop, which
+    // then only decides whether the difference was ASCII.
+    if (key.toLowerCase() === key) continue
     for (let i = 0; i < key.length; i++) {
       const c = key.charCodeAt(i)
       if (c >= 65 && c <= 90) return false

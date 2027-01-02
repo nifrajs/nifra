@@ -23,6 +23,7 @@ import {
   getUnboundedRequestBudget,
   type HandlerResult,
   headerOf,
+  isResponse,
   isResponseResult,
   requestOf,
 } from "@nifrajs/kit/server/runtime-core"
@@ -846,7 +847,7 @@ export function fusedWebStages<Ctx>(
   ): Promise<Response> =>
     derived.then(
       (settled) => {
-        if (isResponseResult(settled) || settled instanceof Response) {
+        if (isResponseResult(settled) || isResponse(settled)) {
           return respondHooks(state, settled, ctx, route)
         }
         try {
@@ -872,7 +873,7 @@ export function fusedWebStages<Ctx>(
         for (let i = deriveStart; i < derives.length; i++) {
           const derived = derives[i]!(ctx)
           if (derived instanceof Promise) return resumeDerive(derived, ctx, route, i + 1)
-          if (isResponseResult(derived) || derived instanceof Response) {
+          if (isResponseResult(derived) || isResponse(derived)) {
             return fusedRespond(derived, ctx, state.responseBodyTag, state.staticResponseHeaders)
           }
           mergeContext(ctx, derived)
@@ -1064,7 +1065,7 @@ export function fusedNodeStages<Ctx>(
     wrapResponse: Wrap<T>,
     nextIndex: number,
   ): MaybePromise<T> => {
-    if (isResponseResult(value) || value instanceof Response) {
+    if (isResponseResult(value) || isResponse(value)) {
       return finishResult(value, ctx, route, finalize, wrapResponse)
     }
     try {
@@ -1112,7 +1113,7 @@ export function fusedNodeStages<Ctx>(
             (err) => fusedFail(state, err, ctx, route, finalize, wrapResponse),
           )
         }
-        if (isResponseResult(derived) || derived instanceof Response) {
+        if (isResponseResult(derived) || isResponse(derived)) {
           return finishResult(derived, ctx, route, finalize, wrapResponse)
         }
         try {
@@ -1198,7 +1199,7 @@ export function buildFusedLifecycleWebSingle<Ctx>(
   const resumeDerived = (derived: Promise<unknown>, ctx: RawContext): Promise<Response> =>
     derived.then(
       (settled) => {
-        if (isResponseResult(settled) || settled instanceof Response)
+        if (isResponseResult(settled) || isResponse(settled))
           return respondFused(state, settled, ctx)
         try {
           mergeContext(ctx, settled)
@@ -1238,8 +1239,7 @@ export function buildFusedLifecycleWebSingle<Ctx>(
         return fusedWebFail(state, err, ctx)
       }
       if (derived instanceof Promise) return resumeDerived(derived, ctx)
-      if (isResponseResult(derived) || derived instanceof Response)
-        return respondFused(state, derived, ctx)
+      if (isResponseResult(derived) || isResponse(derived)) return respondFused(state, derived, ctx)
     }
 
     let early: unknown

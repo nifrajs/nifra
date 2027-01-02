@@ -419,7 +419,10 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // 44,662, valibot 45,380, typebox-form 79,982, each the next 0.1 KiB step.
   // The declared static headers copied once on Bun (Bun 1.5.0): bare 44,504 B, idempotency 49,159,
   // sse 45,337, valibot 45,478, typebox-t 75,105, each the next 0.1 KiB step.
-  "nifra-bare": 43.5,
+  // Static lookup by comparison on the router and query keys reused in place, on every row: bare
+  // 44,802 B, idempotency 49,463, effect-ledger 46,667, sse 45,654, mcp 45,041, valibot 45,809,
+  // typebox-t 75,402, typebox-form 80,276, web-client 29,450 (Bun 1.5.0).
+  "nifra-bare": 43.8,
   // Owned request-body cancellation and the gate's error boundary: 40,086 -> 40,337 B (Bun 1.4.3).
   // Resident-text single-use guard: measured 40,868 / 36,694 / 37,287 B for idempotency / MCP / SSE.
   // Add 0.05 KiB only to the three caps the security fix crosses.
@@ -452,11 +455,11 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // A synchronous body continuation that throws rejects the lane's promise: idempotency 47,113 B.
   // Merging a derive result by key on Bun (Bun 1.5.0): idempotency 48,234 B, valibot 44,558 B,
   // typebox-t 74,157 B and typebox-form 79,094 B; each takes the next 0.1 KiB step.
-  "nifra-idempotency": 48.1,
+  "nifra-idempotency": 48.4,
   // The router's dynamic-match admission window: effect-ledger 44,167 B, mcp 42,403 B, sse 43,010 B and
   // typebox-t 71,587 B (Bun 1.4.4), each the next 0.1 KiB step. Interleaved hot dynamic paths: 10 -> 33 M finds/s.
   // Linear-time JWT redaction pattern: effect-ledger 44,546 B (Bun 1.4.4), 2 B over the 43.5 cap.
-  "nifra-effect-ledger": 45.3,
+  "nifra-effect-ledger": 45.6,
   // The same `listen()` disposal crossed the mcp and sse caps (41,496 B and 42,097 B on the first cut,
   // Bun 1.4.4). Each takes the next 0.1 KiB step.
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): mcp 42,814 B.
@@ -466,19 +469,19 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // idempotency 48,707 B, effect-ledger 45,942 B, sse 44,897 B, mcp 44,325 B, typebox-t 74,682 B.
   // A source that reports it saw no method-override header skips the lookups: mcp 44,759 B
   // (Bun 1.5.0), 11 B over the 43.7 cap.
-  "nifra-mcp": 43.8,
+  "nifra-mcp": 44.0,
   // The kernel's idempotency gate dispatch: 36,758 -> 36,764 B, over a 3.6 B margin (Bun 1.4.3).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): sse 43,428 B.
-  "nifra-sse": 44.3,
+  "nifra-sse": 44.6,
   // Suppressing custom error names in production brings this row to 43,113 B (Bun 1.4.4).
   // Spelling out the request-target path characters: valibot 44,340 B (Bun 1.4.5).
-  "nifra-valibot": 44.5,
+  "nifra-valibot": 44.8,
   // Merged ordinary-input and own-only TypeBox validation: 69,894 B measured for typebox-t (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox body-schema variant.
   // The same `listen()` disposal: typebox-t 70,670 B (Bun 1.4.4).
   // Logging an Error's name and message through the sensitive-key rules (Bun 1.4.4): typebox-t 71,993 B.
   // Closure checks for runtimes that cannot run generated code at speed: typebox-t 73,735 B (Bun 1.5.0).
-  "nifra-typebox-t": 73.4,
+  "nifra-typebox-t": 73.7,
   // t.integer() bounded to the safe-integer range: typebox-form 68,734 -> 68,765 B (Bun 1.4.4).
   // A derive result that cannot be merged answered through the fused lanes' error path, and a JSON
   // body continuation run outside the parse guard: typebox-form 73,082 -> 73,119 B (Bun 1.4.4); only
@@ -486,7 +489,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // Merged ordinary-input and own-only validation measured 74,897 B for TypeBox-form (Bun 1.4.4).
   // The WebSocket topic adapter adds 0.3 KiB to the TypeBox-form variant.
   // The same closure checks: typebox-form 78,670 B (Bun 1.5.0).
-  "nifra-typebox-form": 78.2,
+  "nifra-typebox-form": 78.4,
   "nifra-agent-review": 5.2,
   // An intercept boundary keeps the page and its target apart (reloads, cache, actions, form owner,
   // closeBoundary): 16,559 -> 17,437 B; a revalidation's terminal status renders its status route:
@@ -556,7 +559,7 @@ const FEATURE_GZIP_BUDGET_KB: Readonly<Record<string, number>> = {
   // on Linux CI (Bun 1.4.4 and 1.4.5 agree; macOS measures 11 B less).
   // A query handle kept past eviction drops the earlier visitor's data, reloads for changes that follow
   // each other are counted in rounds, and a mutation reads as idle after a change: 29,341 B (Bun 1.5.0).
-  "nifra-web-client": 28.7,
+  "nifra-web-client": 28.8,
   "nifra-i18n": 4.3,
 }
 
@@ -579,8 +582,8 @@ export default server().get("/", () => ({ hello: "world" })).post("/users", { bo
   if (!row) throw new Error(`Missing ${target} body row`)
   table("Edge JSON and body (target: browser)", [row])
   if (ATTRIBUTION) attributionTable([row])
-  if (bytes > 10_530 || row.gz > 10_530)
-    throw new Error(`Edge exceeds 10530 bytes gzip: entry ${bytes}, body ${row.gz}`)
+  if (bytes > 10_790 || row.gz > 10_790)
+    throw new Error(`Edge exceeds 10790 bytes gzip: entry ${bytes}, body ${row.gz}`)
 }
 
 const main = async (): Promise<void> => {

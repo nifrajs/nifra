@@ -12,6 +12,7 @@ export {
   getUnboundedRequestBudget,
   type HandlerResult,
   headerOf,
+  isResponse,
   isResponseResult,
   JSON_CONTENT_TYPE,
   type PlainRender,
